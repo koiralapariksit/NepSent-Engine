@@ -11,7 +11,7 @@ Modules:
   - utils: Logging, validation, and reporting utilities
 """
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 from . import config
 from . import processors
