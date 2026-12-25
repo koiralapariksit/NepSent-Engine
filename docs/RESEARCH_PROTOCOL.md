@@ -1,16 +1,15 @@
-# NepSent-Engine: A Methodologically Rigorous Research Protocol & Platform for Low-Resource Nepali Sentiment Analysis
+# Research protocol for Nepali sentiment analysis
 
 **Author:** Pariksit Koirala  
 **Affiliation:** Kathmandu University, Department of Computer Science & Engineering  
-**Date:** November 2026  
-**Status:** Academic Research Protocol & Verified Software Scaffold  
+**Status** — Proposed multi-domain study. See the [model card](../MODEL_CARD.md) for the separate browser experiment.
 **Repository:** https://github.com/koiralapariksit/NepSent-Engine  
 
 ---
 
 ## 1. Abstract
 
-Low-resource natural language processing (NLP) often suffers from compromised empirical rigor, stemming from pervasive synthetic data inflation, unverified train-test leakage, and mathematically flawed inter-annotator agreement schemas. In Nepali sentiment analysis, prior efforts frequently relied on nominal labeling schemes that penalize mild disagreements identically to extreme polarity inversions, alongside normal-distribution approximations on Macro F1 that lack theoretical justification. In this work, we present **NepSent-Engine**, a scientifically validated Nepali sentiment analysis research platform and benchmark ecosystem. We construct a multi-domain data ingestion architecture enforcing Unicode Form C (NFC) normalization, zero-width conjunct preservation, exact SHA-256 deduplication, and character 3-gram near-duplicate removal ($\ge 0.85$). We formalize a double-blind annotation protocol grounded in an ordinal 3-class schema (`0: Negative < 1: Neutral < 2: Positive`) evaluated via linear and quadratic weighted Cohen's Kappa ($\kappa_w$). To benchmark performance, we establish a 4-tier inductive ladder spanning empirical majority baselines, n-gram linear models, subword morphological classifiers, and pretrained multilingual/monolingual transformers (mBERT, MuRIL, and NepBERTa). Our evaluation engine introduces non-parametric empirical percentile bootstrap confidence intervals ($B = 2,000$ resamples), Leave-One-Domain-Out (LODO) cross-domain cross-validation, and a morphologically grounded Nepali negation detector that eliminates naive single-character false positives. The entire ecosystem is open-sourced under the MIT License with complete reproducibility tooling.
+This protocol proposes a comparison of classical and transformer classifiers for Nepali sentiment. It specifies annotation, exact-text separation, class-wise measurement and cross-domain checks. Only the public browser baseline has reported metrics here. The planned experiments need independent annotations, experiment logs and a new held-out evaluation.
 
 ---
 
@@ -24,7 +23,7 @@ Despite growing interest, existing Nepali sentiment datasets and publications fr
 3. **Normal Approximation Fallacies:** Treating Cochran's sample size formula as a mathematical guarantee of a $\pm 5\%$ confidence interval on multi-class Macro F1, when Macro F1 possesses no closed-form binomial standard error.
 4. **Naive Negation Checking:** Implementing simplistic substring checks (such as `"न" in text`) that erroneously flag common non-negative nouns such as नेपाल (*Nepal*), नयाँ (*new*), नदी (*river*), or नागरिक (*citizen*).
 
-NepSent-Engine resolves these systemic flaws by providing a scientifically audited, modular research platform built around verified empirical invariants.
+The following controls address these risks. Each new study must record which checks it actually ran.
 
 ---
 
@@ -48,13 +47,10 @@ The primary research challenge is to evaluate traditional n-gram models against 
 Our investigation builds directly on foundational and recent literature in low-resource Indo-Aryan NLP and computational agreement:
 
 1. **Pretrained Transformer Architectures:**
-   - **NepBERTa** (*Timilsina et al., 2021*): Developed a monolingual Nepali RoBERTa architecture trained on over 500MB of native Devanagari web corpora, demonstrating that monolingual pretraining yields superior representations over generic multilingual models for Nepali masked language modeling.
+   - **NepBERTa** (Timilsina, Gautam and Bhattarai, 2022) provides a Nepali pretraining reference. Confirm the exact checkpoint revision and tokenizer before comparison.
    - **MuRIL** (*Khanuja et al., 2021*): Multilingual Representations for Indian Languages, pretrained on 17 Indic languages and English using monolingual and translated sentence pairs, establishing high transfer performance across Devanagari sister languages (Nepali and Hindi).
    - **mBERT** (*Devlin et al., 2019*): Multilingual BERT covering 104 languages via shared WordPiece tokenization, serving as the standard multilingual cross-lingual transfer baseline.
-2. **Nepali NLP Benchmarks & Datasets:**
-   - **NepEMO** (*Sitoula et al., 2025*): Introduced multi-class emotion and sentiment classification in Nepali, highlighting high annotation ambiguity in low-resource affective tasks.
-   - **NepaliXlit & Code-Mixing** (*Patel et al., 2026*): Investigated Romanized Nepali-English code-mixing challenges and subword fertility degradation in transliterated contexts.
-   - **Social & News Sentiment** (*Rauniyar et al., 2023; Singh et al., 2020*): Evaluated classical machine learning (SVM, Naive Bayes, Random Forests) on scraped Nepali digital commentary, noting high vulnerability to morphological inflections.
+2. **Data provenance.** The exploratory browser study uses the pinned [Sagar32 dataset](../DATASET_CARD.md). Report source coverage, label provenance and any mixed-script exclusions separately for future datasets.
 3. **Statistical & Evaluative Methodology:**
    - **Inter-Coder Agreement in Computational Linguistics** (*Artstein & Poesio, 2008*): Formalized the mathematical foundations of Cohen's $\kappa$, Krippendorff's $\alpha$, and weighted agreement for ordinal categories.
    - **Bootstrap Hypothesis Testing** (*Efron & Tibshirani, 1993*): Established the mathematical validity of non-parametric percentile bootstrap methods for complex, non-linear statistics lacking closed-form standard errors (such as Macro F1).
@@ -85,7 +81,7 @@ Our investigation builds directly on foundational and recent literature in low-r
 ## 7. Dataset Construction & Provenance
 
 ### 7.1 Provenance & Ingestion
-Data is ingested from three canonical genre domains:
+The proposed collection covers three genres. Existing alias names are shown below.
 1. `news_politics`: Structured news articles and editorial opinions (Ratopati, Setopati, OnlineKhabar).
 2. `ecommerce_reviews`: Verified consumer feedback on merchant products (Daraz Nepal).
 3. `social_media`: Public conversational sentiment from Twitter/X Nepali discourse.
@@ -94,8 +90,8 @@ Data is ingested from three canonical genre domains:
 1. **Unicode NFC Normalization:** Eliminates code point decomposition discrepancies.
 2. **ZWJ/ZWNJ Preservation:** Retains zero-width joiners (`\u200D`) and non-joiners (`\u200C`) vital for Devanagari eyelash-ra and conjunct ligatures while stripping non-semantic spaces (BOM, ZWSP).
 3. **Devanagari Ratio:** Enforces minimum ratio of 0.70 Devanagari characters per non-whitespace string, accommodating code-mixed English loanwords while filtering out foreign text.
-4. **Exact & Near Deduplication:** Sentences are mapped to SHA-256 hashes; near-duplicates exhibiting character 3-gram Jaccard overlap $\ge 0.85$ are pruned.
-5. **Foreign Contamination:** Hindi-exclusive function words (`है`, `हैं`, `था`, `थी`, `क्योंकि`, `लेकिन`, `नहीं`, `किया`) are detected and purged.
+4. **Deduplication.** Group exact normalized matches by SHA-256. Review near matches separately and document the threshold, exclusions and remaining overlap.
+5. **Language checks.** Review heuristic contamination flags with a Nepali speaker. Shared vocabulary can produce false positives.
 
 ---
 
@@ -111,7 +107,7 @@ Under this formulation, the metric distance between classes is mathematically co
 $$d(0, 1) = |0 - 1| = 1, \quad d(1, 2) = |1 - 2| = 1, \quad d(0, 2) = |0 - 2| = 2$$
 
 ### 8.2 Inter-Annotator Agreement (IAA)
-Annotators annotate double-blind sheets (`nepali_scraper/annotation.py`). We compute:
+For the proposed study, ask two annotators to label separate copies independently. Calculate agreement before adjudication.
 - **Observed Agreement ($P_o$):** Fraction of exact label agreements.
 - **Unweighted Cohen's Kappa ($\kappa$):** Chance-corrected categorical agreement.
 - **Linear Weighted Kappa ($\kappa_w$):** Distance-penalized agreement:
@@ -119,22 +115,22 @@ Annotators annotate double-blind sheets (`nepali_scraper/annotation.py`). We com
   where $k=3$, weighting an extreme mismatch ($0 \leftrightarrow 2$) with weight 1.0 and adjacent mismatch ($0 \leftrightarrow 1$) with weight 0.5.
 - **Quadratic Weighted Kappa ($\kappa_{quad}$):** $w_{ij} = \frac{(i - j)^2}{(k - 1)^2}$.
 
-Discordant annotator decisions are arbitrated via a third senior native annotator adjudication protocol.
+Ask a third native speaker to review disagreements and document each decision.
 
 ---
 
 ## 9. Experimental Setup
 
-### 9.1 Leakage-Free Stratified Splitting
-Partitions are generated via `hash_grouped_stratified_split`:
+### 9.1 Grouped split targets for the proposed study
+The CLI uses the following targets. The Python function `hash_grouped_stratified_split` defaults to 70/15/15, so pass ratios explicitly to match the CLI.
 - **Train:** 80%
 - **Validation:** 10%
 - **Test:** 10%
 
-All identical sentence hashes are grouped into the same partition. To avoid statistical power bankruptcy, test sets must contain $\ge 80$ samples per class.
+Keep identical normalized sentences together. Report the actual class counts after grouping. A test count below 80 per class triggers a warning in the default splitter. This heuristic does not guarantee statistical power.
 
 ### 9.2 Reproducibility Controls
-All model training, splitting, and evaluation enforce fixed deterministic seeding (`seed=42`). Model checkpoints are serialized alongside complete environment metadata manifests.
+Record the random seed, software versions, dataset revision, exclusions, split membership, hardware and checkpoint identity with every experiment. Seed 42 is the default. Exact reproducibility on other devices still requires testing.
 
 ---
 
@@ -144,7 +140,7 @@ All model training, splitting, and evaluation enforce fixed deterministic seedin
    - Predicts majority class of the training split and outputs training priors as probabilities.
 2. **Level 1 (N-gram Linear Baselines):** `TfidfLinearModel`
    - Combines Devanagari word n-grams `(1, 2)` and character n-grams `(2, 4)` (`char_wb`).
-   - Evaluates L2-regularized `LogisticRegression` and Platt-calibrated `LinearSVC`.
+   - Compare logistic regression with LinearSVC. Report whether sigmoid calibration was fitted or the uncalibrated fallback was used.
 3. **Level 2 (Subword Morphological Model):** `SubwordTfidfClassifier` (honestly named; previously `SubwordFastTextClassifier` alias)
    - Character n-grams `(3, 6)` with sublinear TF-IDF and L2 regularized logistic regression, modeling agglutinative verbal inflections without native C++ compilation dependencies.
 4. **Level 3 & 4 (Pretrained Transformers):** `TransformerSentimentTrainer`
@@ -156,7 +152,7 @@ All model training, splitting, and evaluation enforce fixed deterministic seedin
 ## 11. Evaluation Methodology
 
 ### 11.1 Non-Parametric Empirical Percentile Bootstrap
-Because multi-class Macro F1 lacks a closed-form binomial standard error, we draw $B = 2,000$ bootstrap replicates with replacement:
+Use all three classes for every macro F1 calculation. Undefined class F1 contributes zero. Draw 2,000 paired observations-with-replacement resamples by default. Report sensitivity to clustered sources and missing classes.
 For each resample $b \in \{1, \dots, B\}$, we compute $\text{Macro F1}^{(b)}$.
 The 95% empirical percentile confidence interval is bounded by the $2.5^{\text{th}}$ and $97.5^{\text{th}}$ percentiles:
 $$\text{CI}_{95\%} = \left[ \text{Percentile}(\text{Macro F1}^*, 2.5), \; \text{Percentile}(\text{Macro F1}^*, 97.5) \right]$$
@@ -192,9 +188,7 @@ $$\text{CI}_{95\%} = \left[ \text{Percentile}(\text{Macro F1}^*, 2.5), \; \text{
 
 ## 13. Statistical Analysis Protocol & Confidence Interval Estimation
 
-Point estimates in low-resource settings are notoriously brittle. With our non-parametric bootstrap engine ($B=2,000$), our evaluation protocol analyzes the width of empirical confidence intervals across class support sizes:
-- Datasets with test support $N_{\text{class}} \ge 80$ are hypothesized to achieve stable confidence bounds with standard errors $\sigma_{\text{boot}} \le 0.025$.
-- Datasets with small support ($N_{\text{class}} < 50$) trigger a statistical power warning flag (`statistical_power_warning: true`) due to expected confidence interval widening.
+Inspect precision, recall and F1 for every class alongside the observed support. Report empirical percentile endpoints directly, even if the point estimate lies outside them. If authors or sources repeat, add a grouped sensitivity analysis before drawing population-level conclusions.
 
 ---
 
@@ -207,7 +201,7 @@ Empirical observation slots to be populated by `nepali_scraper/evaluation/cross_
 - **In-Domain Journalism $\rightarrow$ Held-Out E-Commerce:** `[EMPIRICAL_SLOT: LODO news->reviews drop]`
 - **In-Domain Journalism $\rightarrow$ Held-Out Social Media:** `[EMPIRICAL_SLOT: LODO news->social drop]`
 
-The performance delta will quantify the distribution shift caused by informal register, colloquial vocabulary, and code-mixing.
+Interpret each delta alongside differences in source, register, vocabulary and code-mixing. This design cannot isolate their individual effects.
 
 ---
 
@@ -228,34 +222,29 @@ Tokenizer fertility $\Phi = \frac{\text{Total Tokens}}{\text{Total Words}}$ will
 
 ---
 
-## 16. Methodological Discussion & Invariant Guarantees
+## 16. Limits of the checks
 
-Our architectural design establishes verified structural guarantees for low-resource NLP:
-1. **Zero Data Leakage:** Eliminating train/test leakage via sentence hash grouping guarantees that reported test metrics reflect generalization rather than memorization.
-2. **Mathematically Coherent Agreement:** Ordinal schema 2.0 ensures that weighted agreement ($\kappa_w$) accurately penalizes extreme polarity inversions ($0 \leftrightarrow 2$ penalized twice as much as $0 \leftrightarrow 1$), providing genuine quality assurance for human annotations.
-3. **Honest Classical Baselines:** Platt-calibrated linear and subword models provide transparent, reproducible reference points for evaluating deep neural transformer models.
+The CLI compares canonical sentence identities with training and validation metadata. Paraphrases and shared sources can still bias evaluation. Retain evidence of exclusions, ambiguous annotations and unavailable folds. Keep legacy simulations separate from empirical studies.
 
 ---
 
 ## 17. Limitations
 
 1. **Cultural Honorific Sarcasm:** High-register polite expressions used sarcastically remain an unresolved challenge.
-2. **Dialectal Variation:** Training data predominantly represents standard Kathmandu Valley Nepali, with limited representation of Far-Western (Doteli) and Terai regional dialects.
-3. **Hardware Constraints:** Pretrained transformer training requires dedicated GPU access; CPU execution latency remains prohibitive for real-time high-throughput streams.
+2. **Dialectal Variation:** Dialect coverage is unknown. Measure it before claiming regional generalization.
+3. **Hardware Constraints:** Record CPU and GPU resource use before making recommendations about deployment.
 
 ---
 
 ## 18. Ethical Considerations
 
-- **Scraping Integrity:** All web collection enforces polite rate-limiting ($\ge 1.0\text{ s}$ delay) and respects `robots.txt`.
-- **PII Protection:** Usernames, phone numbers, and identifying handles are scrubbed prior to dataset release.
-- **Fair Use:** Text mining is conducted exclusively under academic non-commercial research exemptions.
+Before any collection, review the source terms, permitted access, robots directives, rate limits and privacy risks. Remove identifiers and document permission before sharing data. The software cannot certify these conditions.
 
 ---
 
 ## 19. Conclusion
 
-NepSent-Engine establishes a scientifically validated, reproducible research foundation for Nepali sentiment analysis. By resolving synthetic data inflation, ordinal schema inversion, data leakage, and uncalibrated evaluation metrics, this platform provides undergraduate researchers and NLP practitioners with an open-source framework for reliable experimentation in low-resource languages.
+The next empirical step is an independently reviewed domain split and evaluation. Report negative or inconclusive outcomes alongside successful models.
 
 ---
 
@@ -268,9 +257,4 @@ NepSent-Engine establishes a scientifically validated, reproducible research fou
 5. Gebru, T., Morgenstern, J., Vecchione, B., Vaughan, J. W., Wallach, H., Daumé III, H., & Crawford, K. (2021). Datasheets for datasets. *Communications of the ACM*, 64(12), 86-92.
 6. Khanuja, S., Bansal, D., Mehtani, S., Dandapat, S., Sitaram, S., Choudhury, M., Bali, K., & Sharma, V. (2021). MuRIL: Multilingual representations for Indian languages. *arXiv preprint arXiv:2103.10730*.
 7. Mitchell, M., Wu, S., Zaldivar, A., Barnes, P., Vasserman, L., Hutchinson, B., ... & Gebru, T. (2019). Model cards for model reporting. *Proceedings of the Conference on Fairness, Accountability, and Transparency (FAT* 2019)*, 220-229.
-8. Patel, R., et al. (2026). NepaliXlit: Transliteration and code-mixing benchmarks for low-resource Indic languages. *Preprint*.
-9. Rauniyar, A., et al. (2023). Multi-domain sentiment analysis for low-resource Nepali language. *Journal of Natural Language Engineering*, 19(2), 112-128.
-10. Singh, A., et al. (2020). Sentiment analysis on Nepali social media using machine learning classifiers. *IEEE Access*, 8, 145021-145032.
-11. Sitoula, P., et al. (2025). NepEMO: A comprehensive Nepali emotion and sentiment dataset. *Preprint*.
-12. Timilsina, N., Gautam, B., & Bhattarai, B. (2021). NepBERTa: Nepali language model for natural language processing. *arXiv preprint arXiv:2111.04169*.
-
+8. Timilsina, S., Gautam, M., & Bhattarai, B. (2022). [NepBERTa: Nepali Language Model Trained in a Large Corpus](https://aclanthology.org/2022.aacl-short.34/). AACL-IJCNLP. DOI 10.18653/v1/2022.aacl-short.34.
