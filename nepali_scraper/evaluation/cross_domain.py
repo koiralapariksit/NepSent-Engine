@@ -12,7 +12,7 @@ import numpy as np
 from sklearn.metrics import accuracy_score, f1_score
 
 from nepali_scraper.config import SCHEMA_VERSION, LABEL_SCHEMA
-from nepali_scraper.processors import compute_sentence_hash
+from nepali_scraper.integrity import current_schema, identity, label
 from nepali_scraper.evaluation.metrics import compute_classification_metrics
 
 logger = logging.getLogger("nepali_scraper.evaluation.cross_domain")
@@ -42,8 +42,8 @@ def evaluate_per_domain(
     if labels is None:
         labels = [0, 1, 2]
     
-    yt_arr = np.asarray(y_true, dtype=int)
-    yp_arr = np.asarray(y_pred, dtype=int)
+    yt_arr = np.asarray([label(x) for x in y_true], dtype=int)
+    yp_arr = np.asarray([label(x) for x in y_pred], dtype=int)
     n_total = len(yt_arr)
     
     if not (len(yp_arr) == n_total and len(domains) == n_total):
@@ -121,6 +121,10 @@ def run_lodo_evaluation(
     if labels is None:
         labels = [0, 1, 2]
     
+    for row in records:
+        current_schema(row)
+        identity(row, text_key)
+        label(row[label_key])
     all_domains = sorted(list(set(r[domain_key] for r in records)))
     
     if len(all_domains) < 2:
@@ -140,16 +144,14 @@ def run_lodo_evaluation(
         # Invariant B2: Track training domain hashes
         train_hashes = set()
         for r in train_records:
-            h = r.get("sha256_hash") or compute_sentence_hash(r.get(text_key, ""))
-            r["sha256_hash"] = h
+            h = identity(r, text_key)
             train_hashes.add(h)
             
         # Invariant B2: Remove any record from held-out test domain whose hash appears in training domains
         test_records = []
         test_hashes = set()
         for r in test_records_raw:
-            h = r.get("sha256_hash") or compute_sentence_hash(r.get(text_key, ""))
-            r["sha256_hash"] = h
+            h = identity(r, text_key)
             if h not in train_hashes:
                 test_records.append(r)
                 test_hashes.add(h)
@@ -170,6 +172,14 @@ def run_lodo_evaluation(
         test_labels = [int(r[label_key]) for r in test_records]
         
         n_test = len(test_labels)
+        if n_test == 0:
+            fold_results[held_out_domain] = {
+                "held_out_domain": held_out_domain,
+                "status": "skipped", "reason": "no disjoint test examples",
+                "train_samples": len(train_labels), "test_samples": 0,
+                "excluded": len(test_records_raw),
+            }
+            continue
         is_exploratory = bool(n_test < 50)
         
         # Instantiate fresh model and fit on (D - 1) domains
@@ -202,14 +212,13 @@ def run_lodo_evaluation(
         macro_f1_list.append(metrics["macro_f1"])
         accuracy_list.append(metrics["accuracy"])
     
-    mean_macro_f1 = float(np.mean(macro_f1_list))
-    mean_accuracy = float(np.mean(accuracy_list))
+    mean_macro_f1 = round(float(np.mean(macro_f1_list)), 4) if macro_f1_list else None
+    mean_accuracy = round(float(np.mean(accuracy_list)), 4) if accuracy_list else None
     
     return {
         "schema_version": SCHEMA_VERSION,
         "n_domains": len(all_domains),
-        "mean_lodo_macro_f1": round(mean_macro_f1, 4),
-        "mean_lodo_accuracy": round(mean_accuracy, 4),
+        "mean_lodo_macro_f1": mean_macro_f1,
+        "mean_lodo_accuracy": mean_accuracy,
         "per_domain_results": fold_results,
     }
-

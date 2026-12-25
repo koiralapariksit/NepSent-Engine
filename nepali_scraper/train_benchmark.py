@@ -17,7 +17,7 @@ import argparse
 import logging
 from pathlib import Path
 from datetime import datetime, timezone
-from typing import List, Dict, Tuple, Any
+from typing import List, Dict, Tuple, Any, Optional
 
 # Ensure project root is in sys.path when executed directly
 _ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +27,7 @@ if str(_ROOT) not in sys.path:
 import numpy as np
 from sklearn.metrics import classification_report, f1_score, accuracy_score, confusion_matrix
 
+from nepali_scraper.integrity import checked, training_ids, check_holdout
 from nepali_scraper.config import PROJECT_ROOT, SCHEMA_VERSION, LABEL_SCHEMA
 from nepali_scraper.models.classical import (
     MajorityBaselineClassifier,
@@ -48,15 +49,10 @@ def load_jsonl_partition(file_path: Path) -> Tuple[List[str], List[int], List[st
         for line in f:
             line_str = line.strip()
             if line_str:
-                rec = json.loads(line_str)
-                t = rec.get("text") or rec.get("sentence")
-                lbl = rec.get("label")
-                dom = rec.get("domain", "unspecified")
-                if t is not None and lbl is not None:
-                    texts.append(str(t))
-                    labels.append(int(lbl))
-                    domains.append(str(dom))
-                    
+                rec = checked(json.loads(line_str))
+                texts.append(rec["text"])
+                labels.append(rec["label"])
+                domains.append(str(rec.get("domain", "unspecified")))
     return texts, labels, domains
 
 
@@ -65,7 +61,7 @@ def evaluate_predictions(y_true: List[int], y_pred: np.ndarray) -> Dict[str, Any
     y_true_arr = np.array(y_true, dtype=int)
     y_pred_arr = np.array(y_pred, dtype=int)
     
-    macro_f1 = f1_score(y_true_arr, y_pred_arr, average="macro", zero_division=0)
+    macro_f1 = f1_score(y_true_arr, y_pred_arr, labels=list(LABEL_SCHEMA), average="macro", zero_division=0)
     micro_f1 = f1_score(y_true_arr, y_pred_arr, average="micro", zero_division=0)
     acc = accuracy_score(y_true_arr, y_pred_arr)
     cm = confusion_matrix(y_true_arr, y_pred_arr, labels=[0, 1, 2]).tolist()
@@ -115,6 +111,11 @@ def run_benchmark(
     X_val, y_val, _ = load_jsonl_partition(val_file) if val_file.is_file() else ([], [], [])
     X_test, y_test, _ = load_jsonl_partition(test_file)
     
+    if not X_test:
+        raise ValueError("Empty benchmark holdout")
+    if X_val:
+        check_holdout(training_ids(X_train), X_val)
+    check_holdout(training_ids(X_train + X_val), X_test)
     logger.info(f"Loaded partitions: train={len(X_train)}, val={len(X_val)}, test={len(X_test)}")
     
     model_choice = model_choice.lower()
@@ -188,4 +189,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

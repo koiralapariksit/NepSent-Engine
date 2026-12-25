@@ -1,10 +1,18 @@
-# Dataset Card: NepSent Multi-Domain Nepali Sentiment Dataset
+# Dataset provenance and collection protocol
 
-Following the documentation standards proposed in:
-- **Datasheets for Datasets** (Gebru et al., 2021)
-- **Data Statements for Natural Language Processing** (Bender & Friedman, 2018)
+## Public demo
 
----
+The [demo](https://koiralapariksit.github.io/NepSent-Engine/) uses [Sagar32's Nepali Devanagari sentiment dataset](https://huggingface.co/datasets/Sagar32/NepaliDevanagariSentimentAnalysis/tree/077a05bae91e99012b8d96b8da02dda83bab4a91). The card lists MIT and classes negative, neutral and positive. The annotation process and source independence have not been verified. The [benchmark](benchmark.py) checks the downloaded CSV digest, extracts Devanagari runs, groups equal inputs and drops groups with conflicting labels. The recorded 92,562 rows yielded 73,660 training examples and 18,415 test examples with seed 42. The 487-row difference includes all reductions combined.
+
+## Other artifacts
+
+- `examples/smoke.jsonl` contains nine authored functional examples, excluded from the benchmark.
+- The historical `data/04_annotated_dataset.jsonl` has 109 rows, 31 unique sentence strings, nine sentence groups shared across the historical partitions and 14 with conflicting labels. These are exact string counts. Legacy tools include simulators. Treat old outputs as unverified and keep them out of current model comparisons.
+- The legacy annotation guide uses 1 for positive and 2 for neutral. The active schema reverses those values. Only convert known legacy sources.
+
+## Proposed multi-domain study
+
+The remaining sections describe the intended collection and annotation procedure. They do not certify that the public demo or historical files satisfy those requirements.
 
 ## 1. Dataset Description
 
@@ -45,23 +53,16 @@ All collected texts undergo canonical Unicode Form C (NFC) normalization.
 
 - **Annotator Qualifications:** Native Nepali speakers fluent in Devanagari script and contemporary Nepali socio-political discourse.
 - **Double-Blind Protocol:** Sentences are decoupled from metadata, stripped of source identifiers, randomized, and distributed to annotators independently.
-- **Guidelines:** Annotators strictly adhere to [`docs/ANNOTATION_GUIDELINES.md`](file:///D:/Nepsent-Engine/docs/ANNOTATION_GUIDELINES.md).
+- **Guidelines:** Annotators strictly adhere to [`docs/ANNOTATION_GUIDELINES.md`](docs/ANNOTATION_GUIDELINES.md).
 - **Agreement Metrics:** Quality is audited using unweighted Cohen's $\kappa$ and linear weighted Cohen's $\kappa_w$ to ensure ordinal consistency ($0 \leftrightarrow 2$ mismatches are penalized with weight 2).
 - **Adjudication:** Discordant annotator pairs are reviewed by a third senior linguist to reach final consensus.
 
 ---
 
-## 4. Partitioning & Leakage Guarantees
+## 4. Partitioning and overlap checks
 
-- **Hash-Grouped Stratified Partitioning:** Splitting into 80% Train, 10% Validation, and 10% Test is performed using sentence-hash grouping (`nepali_scraper/splitter.py`).
-- **Zero Leakage:** All instances of identical canonical sentences are constrained to the same partition, preventing train-to-test contamination.
-- **Statistical Power:** Test sets enforce minimum class support $\ge 80$ samples per class to ensure reliable bootstrap confidence intervals.
-
----
+The CLI targets 80/10/10 by default. The Python splitter defaults to 70/15/15. Small strata can change realized proportions. Report actual supports, review missing classes and treat 80 examples per class as a warning threshold. Grouping protects against identical normalized text. Check paraphrases, shared authors, sources and time periods separately.
 
 ## 5. Licensing & Ethical Considerations
 
-- **Code vs. Data Separation:** The software pipeline is released under the **MIT License**. Text corpora collected from third-party platforms remain subject to source copyright and fair use / fair dealing research exemptions.
-- **Personal Identifiable Information (PII):** Usernames, phone numbers, email addresses, and personal identifying metadata are scrubbed during ingestion.
-- **Low-Resource Language Context:** The dataset is intended for academic research, linguistic benchmarking, and educational low-resource NLP experimentation.
-
+The code is MIT licensed. Review permission for each source independently. Remove personal information before sharing. The ingestion module does not provide automated privacy clearance.

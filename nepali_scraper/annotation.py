@@ -14,6 +14,7 @@ from pathlib import Path
 from collections import defaultdict
 from typing import List, Dict, Tuple, Optional, Any
 
+from nepali_scraper.integrity import label, validate_sheet_entry
 from nepali_scraper.config import PROJECT_ROOT, LABEL_SCHEMA, SCHEMA_VERSION
 from nepali_scraper.processors import normalize_nepali_unicode, compute_sentence_hash
 
@@ -67,14 +68,19 @@ def compute_iaa(
     if len(labels_a) != len(labels_b):
         raise ValueError(f"Label length mismatch: {len(labels_a)} vs {len(labels_b)}")
     
+    if num_classes != 3:
+        raise ValueError("Ordinal sentiment uses three classes")
+    labels_a = [label(x) for x in labels_a]
+    labels_b = [label(x) for x in labels_b]
     n_samples = len(labels_a)
     if n_samples == 0:
         return {
             "n_samples": 0,
-            "observed_agreement": 0.0,
-            "cohen_kappa_unweighted": 0.0,
-            "cohen_kappa_linear_weighted": 0.0,
-            "cohen_kappa_quadratic_weighted": 0.0,
+            "observed_agreement": None,
+            "kappa_note": "No paired labels",
+            "cohen_kappa_unweighted": None,
+            "cohen_kappa_linear_weighted": None,
+            "cohen_kappa_quadratic_weighted": None,
             "confusion_matrix": [[0] * num_classes for _ in range(num_classes)],
             "per_domain": {},
         }
@@ -135,6 +141,7 @@ def compute_iaa(
     else:
         kappa_quad = 1.0 if w_observed_quad == 1.0 else 0.0
     
+    constant = p_expected_unweighted == 1.0
     # 5. Per-Domain Breakdown
     per_domain: Dict[str, Any] = {}
     if domains and len(domains) == n_samples:
@@ -149,9 +156,10 @@ def compute_iaa(
     return {
         "n_samples": n_samples,
         "observed_agreement": round(p_observed, 4),
-        "cohen_kappa_unweighted": round(kappa_unweighted, 4),
-        "cohen_kappa_linear_weighted": round(kappa_linear, 4),
-        "cohen_kappa_quadratic_weighted": round(kappa_quad, 4),
+        "kappa_note": "Undefined for constant agreement" if constant else None,
+        "cohen_kappa_unweighted": None if constant else round(kappa_unweighted, 4),
+        "cohen_kappa_linear_weighted": None if constant else round(kappa_linear, 4),
+        "cohen_kappa_quadratic_weighted": None if constant else round(kappa_quad, 4),
         "confusion_matrix": matrix,
         "label_schema": LABEL_SCHEMA,
         "per_domain": per_domain,
@@ -246,7 +254,7 @@ def adjudicate_annotations(
                             item["sha256_hash"] = rec_id
                         else:
                             raise ValueError(f"Record at line {line_no} in {p} missing id, sha256_hash, and text.")
-                    lookup[rec_id] = item
+                    validate_sheet_entry(lookup, rec_id, item, line_no)
         return lookup
     
     sheet_a = load_sheet(file_a)
@@ -297,8 +305,8 @@ def adjudicate_annotations(
         
         # Valid integer labels
         if la is not None and lb is not None:
-            la_int = int(la)
-            lb_int = int(lb)
+            la_int = label(la)
+            lb_int = label(lb)
             labels_a.append(la_int)
             labels_b.append(lb_int)
             domains.append(dom)
@@ -336,7 +344,7 @@ def adjudicate_annotations(
                 
                 # Check for adjudicator resolution
                 if rid in adjudicator_resolutions:
-                    res_label = int(adjudicator_resolutions[rid])
+                    res_label = label(adjudicator_resolutions[rid])
                     gold_record["label"] = res_label
                     gold_record["adjudication_status"] = "ADJUDICATED"
                     gold_record["adjudicator_override"] = res_label
@@ -372,4 +380,3 @@ def adjudicate_annotations(
         logger.info(f"Saved {len(gold_records)} adjudicated gold records to {out_p}")
     
     return summary
-

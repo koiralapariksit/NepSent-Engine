@@ -1,8 +1,10 @@
-# Model Card: NepSent-Engine 4-Tier Sentiment Model Ladder
+# NepSent model card
 
-Following the model card documentation standard proposed by **Mitchell et al. (2019)**.
+## Deployed browser classifier
 
----
+[Published metrics](https://koiralapariksit.github.io/NepSent-Engine/metrics.json) cover the separate character TF-IDF (2–4, word boundaries) and balanced logistic regression demo. It uses one stratified split of the [pinned source](DATASET_CARD.md). The held-out run at commit 378a4fd measured 70.19% accuracy and 0.6352 macro F1. A training-majority baseline measured 47.22% and 0.2138. Just 1,017 of 3,525 neutral predictions matched their labels. Scores are uncalibrated. Latin-script words, including negations, are discarded. Inputs without Devanagari letters are declined by the interface.
+
+These figures do not evaluate the Python models below. Use the demo for exploration and avoid high-impact decisions. The following sections describe available or planned experiments.
 
 ## 1. Model Overview
 
@@ -13,7 +15,7 @@ Level 0: MajorityBaselineClassifier (Empirical training class prior)
    |
 Level 1: TfidfLinearModel (LogisticRegression & Platt-Calibrated LinearSVC)
    |
-Level 2: SubwordFastTextClassifier (Character n-grams 3-5 + Linear SGD)
+Level 2: SubwordTfidfClassifier (character n-grams 3–6 + logistic regression)
    |
 Level 3: Pretrained Multilingual Transformers (mBERT, MuRIL)
    |
@@ -50,11 +52,11 @@ Level 4: Pretrained Monolingual Nepali Transformer (NepBERTa)
   - Solver: L-BFGS, max iterations = 1000
 - **LinearSVC:**
   - Regularization: L2 ($C=1.0$)
-  - Probability Calibration: Platt scaling via `CalibratedClassifierCV` with dynamic fold adaptation (`cv = min(3, min_class_count)`).
+- With at least two examples per class, the default uses cross-validated sigmoid calibration with at most three folds. Otherwise the SVM returns uncalibrated decision scores. Logistic regression has no additional calibration step.
 
-### Level 2: Subword Morphological Classifier (FastText Equivalent)
-- **Features:** Character n-grams `(3, 5)` addressing out-of-vocabulary agglutination and verbal suffixes without C++ compiler failures.
-- **Classifier:** Calibrated SGD with log-loss, elastic-net regularization, and balanced class weights.
+### Level 2. Character TF-IDF
+
+The implementation fits logistic regression with balanced weights on character n-grams of length 3 to 6. The old fastText name is a compatibility alias.
 
 ### Level 3 & 4: Fine-Tuned Pretrained Transformers
 - **Architectures:**
@@ -70,18 +72,12 @@ Level 4: Pretrained Monolingual Nepali Transformer (NepBERTa)
 
 ---
 
-## 4. Evaluation Methodology
+## 4. Evaluation methodology
 
-In accordance with strict research invariants:
-- **No Binomial Assumptions on Macro F1:** Models are evaluated via **non-parametric empirical percentile bootstrap ($B = 2,000$ resamples)**, yielding true distribution-free 95% confidence intervals.
-- **Statistical Significance:** Model comparisons report empirical two-tailed $p$-values via paired bootstrap difference testing and McNemar's contingency testing.
-- **Cross-Domain Generalization:** Leave-One-Domain-Out (LODO) cross-validation is performed to measure transfer from news to reviews and social media.
-
----
+The CLI computes empirical percentile intervals using 2,000 resamples by default. Macro F1 uses the same three labels on every draw. Paired bootstrap, McNemar and leave-one-domain-out routines are available separately. Skipped domains carry reasons and are excluded from averages. No cross-domain result is claimed for the browser demo.
 
 ## 5. Technical Limitations & Failure Modes
 
 1. **Uncalibrated Softmax Overconfidence:** Deep transformers outputting raw softmax values display overconfident probabilities on out-of-distribution text.
 2. **Morphological Negation Inversion:** Negations embedded in verbal suffixes (`गरेन`, `जान्नँ`) are occasionally missed by word-level tokenizers.
 3. **Honorific Sarcasm:** High-register polite phrasing (`हजुरको सेवा धेरै महान छ...`) conveying sarcastic contempt is frequently misclassified as Positive.
-

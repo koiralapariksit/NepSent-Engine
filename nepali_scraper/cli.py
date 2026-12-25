@@ -23,6 +23,10 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from nepali_scraper.integrity import (
+    calibration, checked, check_holdout, checkpoint_family, label,
+    migrate_legacy, validate_sheet_entry,
+)
 from nepali_scraper.config import (
     SCHEMA_VERSION,
     LABEL_SCHEMA,
@@ -82,31 +86,29 @@ def load_trained_model(checkpoint_dir: Union[str, Path]) -> Tuple[Any, str]:
             f"Train a checkpoint first using 'python -m nepali_scraper.cli train'."
         )
         
-    model_type = ""
-    if metadata_file.is_file():
-        with open(metadata_file, "r", encoding="utf-8") as f:
-            meta = json.load(f)
-            model_type = meta.get("model_type", "")
-            
-    if "MajorityBaselineClassifier" in model_type or (chk_path / "majority_model.joblib").is_file():
-        return MajorityBaselineClassifier.load(chk_path), "majority"
-    elif "TfidfLinearModel" in model_type or (chk_path / "tfidf_model.joblib").is_file():
-        return TfidfLinearModel.load(chk_path), "tfidf"
-    elif (
-        "SubwordTfidfClassifier" in model_type
-        or "SubwordFastTextClassifier" in model_type
-        or (chk_path / "subword_model.joblib").is_file()
-        or (chk_path / "fasttext_model.joblib").is_file()
-    ):
-        return SubwordTfidfClassifier.load(chk_path), "subword_tfidf"
-    elif manifest_file.is_file() or (chk_path / "config.json").is_file():
-        from nepali_scraper.models.transformers_Engine import TransformerSentimentTrainer
-        trainer = TransformerSentimentTrainer.load(chk_path)
-        return trainer, "transformer"
-    else:
-        raise FileNotFoundError(
-            f"Untrained / Demo Mode Blocked — Unrecognized checkpoint structure at '{chk_path}'."
-        )
+    family = checkpoint_family(chk_path)
+    loaders = {"majority": MajorityBaselineClassifier, "tfidf": TfidfLinearModel,
+               "subword_tfidf": SubwordTfidfClassifier}
+    if family == "transformer":
+        from nepali_scraper.models import TransformerSentimentTrainer
+        return TransformerSentimentTrainer.load(chk_path), family
+    return loaders[family].load(chk_path), family
+
+
+def handle_migrate(args):
+    """Explicit legacy JSONL migration. Validate the whole input before writing."""
+    source = Path(args.input)
+    rows = [migrate_legacy(json.loads(line))
+            for line in source.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not rows:
+        raise ValueError("Empty migration input")
+    if args.output:
+        with Path(args.output).open("x", encoding="utf-8") as out:
+            for row in rows:
+                print(json.dumps(row, ensure_ascii=False), file=out)
+    print(json.dumps({"records": len(rows), "dry_run": not args.output,
+                      "mapping": {0: 0, 1: 2, 2: 1}}))
+    return 0
 
 
 # ============================================================================
@@ -196,7 +198,7 @@ def handle_split(args: argparse.Namespace) -> int:
     )
     
     out_dir.mkdir(parents=True, exist_ok=True)
-    for partition_name in ["train", "val", "test"]:
+    for partition_name in ["train", "val", "test", "conflicts"]:
         part_records = split_res[partition_name]
         part_file = out_dir / f"{partition_name}.jsonl"
         with open(part_file, "w", encoding="utf-8") as f:
@@ -229,7 +231,7 @@ def handle_iaa(args: argparse.Namespace) -> int:
                         if not rec_id:
                             t = r.get(args.text_key, "")
                             rec_id = compute_sentence_hash(t) if t else f"line_{line_no}"
-                        lookup[rec_id] = r
+                        validate_sheet_entry(lookup, rec_id, r, line_no)
         else:
             import csv
             with open(path, "r", encoding="utf-8") as f:
@@ -238,7 +240,7 @@ def handle_iaa(args: argparse.Namespace) -> int:
                     if not rec_id:
                         t = r.get(args.text_key, "")
                         rec_id = compute_sentence_hash(t) if t else f"line_{line_no}"
-                    lookup[rec_id] = r
+                    validate_sheet_entry(lookup, rec_id, r, line_no)
         return lookup
         
     annos1_dict = _read_annos_dict(file1)
@@ -269,10 +271,9 @@ def handle_iaa(args: argparse.Namespace) -> int:
                 f"File 1: {t1}\n"
                 f"File 2: {t2}"
             )
-        labels_a.append(int(r1[args.label_key]))
-        labels_b.append(int(r2[args.label_key]))
-        if args.domain_key in r1:
-            domains.append(r1[args.domain_key])
+        labels_a.append(label(r1[args.label_key]))
+        labels_b.append(label(r2[args.label_key]))
+        domains.append(r1.get(args.domain_key, "unspecified"))
             
     iaa_report = compute_iaa(
         labels_a=labels_a,
@@ -307,7 +308,7 @@ def handle_train(args: argparse.Namespace) -> int:
     with open(train_file, "r", encoding="utf-8") as f:
         for line in f:
             if line.strip():
-                item = json.loads(line)
+                item = checked(json.loads(line))
                 train_texts.append(item["text"])
                 train_labels.append(int(item["label"]))
                 
@@ -323,7 +324,7 @@ def handle_train(args: argparse.Namespace) -> int:
     elif model_choice in ["subword_tfidf", "fasttext"]:
         model = SubwordTfidfClassifier(seed=args.seed)
     elif model_choice in ["mbert", "muril", "nepberta"]:
-        from nepali_scraper.models.transformers_Engine import TransformerSentimentTrainer
+        from nepali_scraper.models import TransformerSentimentTrainer
         val_file = data_dir / "val.jsonl"
         val_texts, val_labels = None, None
         if val_file.is_file():
@@ -331,7 +332,7 @@ def handle_train(args: argparse.Namespace) -> int:
             with open(val_file, "r", encoding="utf-8") as f:
                 for line in f:
                     if line.strip():
-                        item = json.loads(line)
+                        item = checked(json.loads(line))
                         val_texts.append(item["text"])
                         val_labels.append(int(item["label"]))
         trainer = TransformerSentimentTrainer(model_name_or_path=model_choice, seed=args.seed)
@@ -373,11 +374,16 @@ def handle_evaluate(args: argparse.Namespace) -> int:
     with open(test_file, "r", encoding="utf-8") as f:
         for line in f:
             if line.strip():
-                test_records.append(json.loads(line))
+                test_records.append(checked(json.loads(line)))
                 
     test_texts = [r["text"] for r in test_records]
     test_labels = [int(r["label"]) for r in test_records]
     
+    if not test_texts:
+        raise ValueError("Empty evaluation set")
+    check_holdout(model.metadata.get("training_hashes"), test_texts)
+    if model.metadata.get("validation_hashes"):
+        check_holdout(model.metadata["validation_hashes"], test_texts)
     predictions = model.predict(test_texts)
     
     # 1. Point metrics
@@ -399,6 +405,7 @@ def handle_evaluate(args: argparse.Namespace) -> int:
         "schema_version": SCHEMA_VERSION,
         "checkpoint": str(chk_dir),
         "test_samples": len(test_labels),
+        "canonical_text_overlap": 0,
         "point_metrics": metrics,
         "bootstrap_confidence_intervals_95": boot_ci,
         "linguistic_error_taxonomy": taxonomy,
@@ -454,29 +461,23 @@ def handle_predict(args: argparse.Namespace) -> int:
         logger.error("Must provide either --text '<nepali_text>' or --input <file>")
         return 1
         
+    if not input_texts or any(not isinstance(x, str) or not normalize_nepali_unicode(x)
+                              for x in input_texts):
+        raise ValueError("Prediction requires non-empty text")
     predictions = model.predict(input_texts)
     
     # Check probability calibration
     has_proba = hasattr(model, "predict_proba")
     probas = model.predict_proba(input_texts) if has_proba else None
     
-    # Determine honest calibration status
-    is_calibrated = False
-    calibration_status = "Uncalibrated Softmax Score (Heuristic Only)"
-    
-    if model_cat == "tfidf":
-        is_calibrated = True
-        calibration_status = "Platt-Calibrated Probability"
-    elif model_cat == "majority":
-        is_calibrated = True
-        calibration_status = "Empirical Training Class Prior"
-        
+    is_calibrated, calibration_status = calibration(model, model_cat)
+
     results = []
     for idx, text in enumerate(input_texts):
         pred_label = int(predictions[idx])
         pred_name = LABEL_SCHEMA.get(pred_label, str(pred_label))
         
-        confidence = float(np.max(probas[idx])) if probas is not None else 1.0
+        confidence = float(probas[idx, pred_label]) if probas is not None else None
         dist = {
             LABEL_SCHEMA.get(c, str(c)): float(round(probas[idx, c], 4))
             for c in [0, 1, 2]
@@ -490,7 +491,7 @@ def handle_predict(args: argparse.Namespace) -> int:
             "text": text,
             "predicted_label": pred_label,
             "sentiment": pred_name,
-            "confidence_score": round(confidence, 4),
+            "confidence_score": round(confidence, 4) if confidence is not None else None,
             "is_calibrated": is_calibrated,
             "calibration_status": calibration_status,
             "probability_distribution": dist,
@@ -526,6 +527,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="subcommand", help="Available subcommands")
     
+    migrate = subparsers.add_parser("migrate-legacy", help="Convert v1 JSONL labels to v2")
+    migrate.add_argument("--input", required=True)
+    migrate.add_argument("--output", help="New JSONL file. Omit for a dry run.")
+    migrate.add_argument("--from-schema", required=True, choices=["1.0-nominal"])
+
     # 1. ingest
     p_ingest = subparsers.add_parser("ingest", help="Ingest and validate raw text records")
     p_ingest.add_argument("--input", required=True, help="Input raw data file (CSV, JSONL, JSON, TXT)")
@@ -589,6 +595,7 @@ def main() -> int:
         return 0
         
     handlers = {
+        "migrate-legacy": handle_migrate,
         "ingest": handle_ingest,
         "split": handle_split,
         "iaa": handle_iaa,
@@ -599,7 +606,11 @@ def main() -> int:
     
     handler = handlers.get(args.subcommand)
     if handler:
-        return handler(args)
+        try:
+            return handler(args)
+        except (ValueError, OSError, ImportError, KeyError) as exc:
+            logger.error("%s", exc)
+            return 1
     else:
         parser.print_help()
         return 1

@@ -33,6 +33,7 @@ from transformers import (
     get_linear_schedule_with_warmup,
 )
 
+from nepali_scraper.integrity import checkpoint_family, new_checkpoint, record_training, label, training_ids
 from nepali_scraper.config import PROJECT_ROOT, SCHEMA_VERSION, LABEL_SCHEMA
 from nepali_scraper.processors import normalize_nepali_unicode
 
@@ -199,6 +200,14 @@ class TransformerSentimentTrainer:
         Snapshots best model weights in CPU memory on Macro-F1 improvement and restores
         best weights upon training completion.
         """
+        y_train = record_training(self.metadata, X_train, y_train)
+        if (X_val is None) != (y_val is None) or (X_val is not None and len(X_val) != len(y_val)):
+            raise ValueError("Validation texts and labels must be aligned")
+        self.metadata["validation_hashes"] = training_ids(X_val) if X_val is not None else []
+        if set(self.metadata["training_hashes"]) & set(self.metadata["validation_hashes"]):
+            raise ValueError("Training and validation sentences overlap")
+        if y_val is not None:
+            y_val = [label(y) for y in y_val]
         if self.model is None or self.tokenizer is None:
             self.initialize_model()
             
@@ -284,7 +293,7 @@ class TransformerSentimentTrainer:
                         all_val_targets.extend(v_labels.cpu().numpy())
                         
                 avg_val_loss = val_loss_total / max(1, len(val_loader))
-                val_macro_f1 = float(f1_score(all_val_targets, all_val_preds, average="macro", zero_division=0))
+                val_macro_f1 = float(f1_score(all_val_targets, all_val_preds, labels=list(LABEL_SCHEMA), average="macro", zero_division=0))
                 
                 epoch_metrics["val_loss"] = round(avg_val_loss, 4)
                 epoch_metrics["val_macro_f1"] = round(val_macro_f1, 4)
@@ -365,8 +374,7 @@ class TransformerSentimentTrainer:
     
     def save(self, path: Union[str, Path]) -> Path:
         """Save transformer weights (save_pretrained), tokenizer, and metadata."""
-        save_dir = Path(path).resolve()
-        save_dir.mkdir(parents=True, exist_ok=True)
+        save_dir = new_checkpoint(path)
         
         if self.model is not None:
             self.model.save_pretrained(save_dir)
@@ -414,8 +422,10 @@ class TransformerSentimentTrainer:
         # Validate schema version
         schema = meta.get("schema_version", SCHEMA_VERSION)
         if schema != SCHEMA_VERSION:
-            logger.warning(f"Checkpoint schema '{schema}' differs from active '{SCHEMA_VERSION}'")
+            raise ValueError(f"Checkpoint schema '{schema}' differs from active '{SCHEMA_VERSION}'")
             
+        if checkpoint_family(load_dir) != "transformer":
+            raise ValueError("Unexpected checkpoint family")
         hparams = meta.get("hyperparameters", {})
         trainer = cls(
             model_name_or_path=str(load_dir),
@@ -434,4 +444,3 @@ class TransformerSentimentTrainer:
             
         trainer.metadata = meta
         return trainer
-

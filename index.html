@@ -21,7 +21,7 @@ button:hover{background:#e6f0e9}button:focus-visible,textarea:focus-visible{outl
 .row{margin-top:20px;font-size:13px}#result{font:normal 42px Georgia,serif;margin:12px 0 20px}
 .track{height:8px;background:#305a50;border-radius:8px;overflow:hidden;margin:5px 0 14px}
 .bar{height:100%;background:#b7edb6}.bar.n0{background:#ffaf8c}.bar.n1{background:#abd4f8}
-aside p{font-size:14px;color:#cee0d9}section{margin:32px 0 20px}
+aside p{overflow-wrap:anywhere;font-size:14px;color:#cee0d9}section{margin:32px 0 20px}
 table{border-collapse:collapse;width:100%;margin:12px 0}th,td{text-align:right;padding:10px 4px;border-bottom:1px solid #ccd4cd}th:first-child,td:first-child{text-align:left}
 details{margin:18px 0}summary{cursor:pointer;font-weight:650}footer,details p,section p{font-size:14px}footer{border-top:1px solid #becdc4;padding-top:18px}
 @media(max-width:700px){.grid{grid-template-columns:1fr}header{padding-top:26px}table{font-size:14px}}
@@ -39,6 +39,7 @@ details{margin:18px 0}summary{cursor:pointer;font-weight:650}footer,details p,se
 <p id="note">Downloading model weights. Your text stays on this device.</p></aside></div>
 <section><h2>Held-out results</h2><p id="size">Reading benchmark…</p>
 <table><thead><tr><th>Classifier</th><th>Accuracy</th><th>Macro F1</th></tr></thead><tbody id="scores"></tbody></table>
+<p id="precision"></p>
 <details><summary>How to interpret these numbers</summary>
 <p>We retain Devanagari runs, collapse identical inputs, discard conflicting labels and stratify an 80/20 split with seed 42. A class-balanced logistic regression uses TF-IDF character sequences of length 2–4 within words. The baseline always picks the training set’s most common class. Macro F1 weights each sentiment equally.</p>
 <p>These results apply to one dataset and split. Near-duplicates may remain. Label quality and annotation provenance are unverified. Romanized words and numbers outside Devanagari are ignored. Sarcasm, negation and unfamiliar domains can mislead the model. Scores are uncalibrated. Avoid consequential decisions.</p></details>
@@ -48,6 +49,9 @@ details{margin:18px 0}summary{cursor:pointer;font-weight:650}footer,details p,se
 <script>
 function clean(text){
  return text.normalize('NFC').replace(/[\u200B\uFEFF\u200E\u200F\u00AD\u2060]/gu,'').match(/[\u0900-\u097f]+/gu)||[]
+}
+function hasLetter(text){
+ return clean(text).some(word=>/\p{Letter}/u.test(word))
 }
 function infer(m,text){
  const bag=new Map()
@@ -67,6 +71,7 @@ function infer(m,text){
  return {z,known:bag.size}
 }
 function verify(m){
+ if(hasLetter('१२३४५')||hasLetter('।')||!hasLetter('नेपाल'))throw Error('Invalid script filter')
  m.samples.forEach((s,i)=>infer(m,s).z.forEach((v,j)=>{
   if(!Number.isFinite(v)||Math.abs(v-m.checks[i][j])>1e-7)throw Error('Model mismatch')
  }))
@@ -79,7 +84,7 @@ function predict(){
  const text=el('sentence').value
  const {z,known}=infer(model,text)
  el('bars').replaceChildren()
- if(!known){el('result').textContent='No match';el('note').textContent='Try a longer sentence in Nepali Devanagari.';return}
+ if(!hasLetter(text)||!known){el('result').textContent='No match';el('note').textContent='Try a longer sentence in Nepali Devanagari.';return}
  const exp=z.map(x=>Math.exp(x-Math.max(...z))),sum=exp.reduce((a,b)=>a+b)
  el('result').textContent=names[z.indexOf(Math.max(...z))]
  names.forEach((name,i)=>{
@@ -90,7 +95,8 @@ function predict(){
   outer.className='track';bar.className='bar n'+i;bar.style.width=pct+'%'
   outer.append(bar);el('bars').append(line,outer)
  })
- el('note').textContent='Relative model scores, not a measure of certainty. Only Devanagari text is scored.'
+ const warning=/\p{Script=Latin}/u.test(text)?'Latin words were omitted. This can reverse the meaning. ':''
+ el('note').textContent=warning+'Scores are uncalibrated. The model read “'+clean(text).join(' ')+'”.'
 }
 el('run').onclick=predict
 el('sentence').oninput=()=>{el('bars').replaceChildren();el('result').textContent='Ready';el('note').textContent='Select Analyze text to update.'}
@@ -101,6 +107,8 @@ document.querySelectorAll('#examples button').forEach((b,i)=>b.onclick=()=>{
 Promise.all(['model.json','metrics.json'].map(async p=>{const r=await fetch(p);if(!r.ok)throw Error();return r.json()})).then(([m,r])=>{
  verify(m);model=m
  el('size').textContent=r.train.toLocaleString('en')+' training examples · '+r.test.toLocaleString('en')+' test examples'
+ const neutralCount=r.model.confusion.reduce((sum,row)=>sum+row[1],0)
+ if(neutralCount)el('precision').textContent=''+r.model.confusion[1][1].toLocaleString('en')+' of '+neutralCount.toLocaleString('en')+' neutral predictions matched the labels.'
  for(const [label,v] of [['Majority class',r.majority],['Character TF-IDF',r.model]]){
   const tr=document.createElement('tr')
   for(const s of [label,(100*v.accuracy).toFixed(2)+'%',v.macro_f1.toFixed(3)]){const c=document.createElement('td');c.textContent=s;tr.append(c)}
