@@ -20,6 +20,7 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 
+from nepali_scraper.integrity import label
 from nepali_scraper.config import SCHEMA_VERSION, LABEL_SCHEMA
 
 logger = logging.getLogger("nepali_scraper.evaluation.metrics")
@@ -44,11 +45,11 @@ def compute_classification_metrics(
     if labels is None:
         labels = [0, 1, 2]
     
-    y_true_arr = np.asarray(y_true, dtype=int)
-    y_pred_arr = np.asarray(y_pred, dtype=int)
+    y_true_arr = np.asarray([label(x) for x in y_true], dtype=int)
+    y_pred_arr = np.asarray([label(x) for x in y_pred], dtype=int)
     
     acc = float(accuracy_score(y_true_arr, y_pred_arr))
-    macro_f1 = float(f1_score(y_true_arr, y_pred_arr, average="macro", zero_division=0))
+    macro_f1 = float(f1_score(y_true_arr, y_pred_arr, labels=labels, average="macro", zero_division=0))
     weighted_f1 = float(f1_score(y_true_arr, y_pred_arr, average="weighted", zero_division=0))
     micro_f1 = float(f1_score(y_true_arr, y_pred_arr, average="micro", zero_division=0))
     
@@ -111,16 +112,18 @@ def bootstrap_confidence_intervals(
     if labels is None:
         labels = [0, 1, 2]
     
-    y_true_arr = np.asarray(y_true, dtype=int)
-    y_pred_arr = np.asarray(y_pred, dtype=int)
+    y_true_arr = np.asarray([label(x) for x in y_true], dtype=int)
+    y_pred_arr = np.asarray([label(x) for x in y_pred], dtype=int)
     n_samples = len(y_true_arr)
     
+    if n_resamples <= 0 or not 0 < ci < 1:
+        raise ValueError("Expected positive resamples and a confidence level between zero and one")
     if n_samples == 0:
         raise ValueError("Cannot compute bootstrap confidence intervals on empty data.")
     
     # Point estimates on full sample
     point_acc = float(accuracy_score(y_true_arr, y_pred_arr))
-    point_macro_f1 = float(f1_score(y_true_arr, y_pred_arr, average="macro", zero_division=0))
+    point_macro_f1 = float(f1_score(y_true_arr, y_pred_arr, labels=labels, average="macro", zero_division=0))
     point_class_f1 = f1_score(y_true_arr, y_pred_arr, labels=labels, average=None, zero_division=0)
     
     rng = np.random.default_rng(seed)
@@ -136,7 +139,7 @@ def bootstrap_confidence_intervals(
         yp_b = y_pred_arr[resample_idx]
         
         boot_acc[b] = accuracy_score(yt_b, yp_b)
-        boot_macro_f1[b] = f1_score(yt_b, yp_b, average="macro", zero_division=0)
+        boot_macro_f1[b] = f1_score(yt_b, yp_b, labels=labels, average="macro", zero_division=0)
         boot_class_f1[b] = f1_score(yt_b, yp_b, labels=labels, average=None, zero_division=0)
     
     alpha = (1.0 - ci) / 2.0
@@ -146,12 +149,8 @@ def bootstrap_confidence_intervals(
     def _format_ci(point: float, bootstrap_dist: np.ndarray) -> Dict[str, float]:
         raw_lower = float(np.percentile(bootstrap_dist, lower_pct))
         raw_upper = float(np.percentile(bootstrap_dist, upper_pct))
-        # Ensure mathematical validity: lower <= point <= upper
-        lower = min(raw_lower, point)
-        upper = max(raw_upper, point)
-        # Clamp within [0.0, 1.0]
-        lower = max(0.0, min(1.0, lower))
-        upper = max(0.0, min(1.0, upper))
+        # Empirical percentile endpoints can legitimately exclude the point estimate.
+        lower, upper = raw_lower, raw_upper
         std_err = float(np.std(bootstrap_dist))
         return {
             "point": round(point, 4),
@@ -200,18 +199,22 @@ def paired_bootstrap_test(
     Returns:
         Structured test result dictionary with delta and empirical two-tailed p-value
     """
-    y_true_arr = np.asarray(y_true, dtype=int)
-    pa_arr = np.asarray(pred_model_a, dtype=int)
-    pb_arr = np.asarray(pred_model_b, dtype=int)
+    y_true_arr = np.asarray([label(x) for x in y_true], dtype=int)
+    pa_arr = np.asarray([label(x) for x in pred_model_a], dtype=int)
+    pb_arr = np.asarray([label(x) for x in pred_model_b], dtype=int)
     n_samples = len(y_true_arr)
     
     if not (len(pa_arr) == n_samples and len(pb_arr) == n_samples):
         raise ValueError("y_true, pred_model_a, and pred_model_b must have identical lengths.")
     
+    if not n_samples or n_resamples <= 0:
+        raise ValueError("Paired evaluation requires observations and positive resamples")
+    labels = list(LABEL_SCHEMA)
+
     def _calc_score(yt: np.ndarray, yp: np.ndarray) -> float:
         if metric == "accuracy":
             return float(accuracy_score(yt, yp))
-        return float(f1_score(yt, yp, average="macro", zero_division=0))
+        return float(f1_score(yt, yp, labels=labels, average="macro", zero_division=0))
     
     score_a = _calc_score(y_true_arr, pa_arr)
     score_b = _calc_score(y_true_arr, pb_arr)
@@ -272,9 +275,9 @@ def mcnemar_test(
     Returns:
         Structured dictionary with contingency counts, statistic, and p-value
     """
-    y_true_arr = np.asarray(y_true, dtype=int)
-    pa_arr = np.asarray(pred_model_a, dtype=int)
-    pb_arr = np.asarray(pred_model_b, dtype=int)
+    y_true_arr = np.asarray([label(x) for x in y_true], dtype=int)
+    pa_arr = np.asarray([label(x) for x in pred_model_a], dtype=int)
+    pb_arr = np.asarray([label(x) for x in pred_model_b], dtype=int)
     
     correct_a = (pa_arr == y_true_arr)
     correct_b = (pb_arr == y_true_arr)
@@ -323,4 +326,3 @@ def mcnemar_test(
         "method": method,
         "significant_at_05": bool(p_val < 0.05),
     }
-
