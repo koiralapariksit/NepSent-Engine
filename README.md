@@ -1,12 +1,37 @@
-# NepSent-Engine: A Methodologically Rigorous Nepali Sentiment Analysis Research Platform
+# NepSent-Engine
 
 [![Pytest CI](https://github.com/koiralapariksit/NepSent-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapariksit/NepSent-Engine/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Schema: 2.0-Ordinal](https://img.shields.io/badge/Schema-2.0--ordinal-green)](nepali_scraper/config.py)
-[![Test Coverage: 100%](https://img.shields.io/badge/Tests-73%2F73%20Passing-brightgreen)](tests/)
 
-NepSent-Engine is an open-source, scientifically validated NLP research ecosystem and benchmark platform designed for low-resource Nepali sentiment analysis. It addresses persistent methodological flaws in low-resource sentiment literature—including **synthetic data leakage**, **inverted ordinal Kappa weights**, **uncalibrated softmax metrics**, and **naive single-character negation checks**.
+NepSent-Engine provides Nepali Unicode normalization, annotation agreement, grouped data splitting, and sentiment model evaluation.
+
+[Try the Nepali sentiment demo](https://koiralapariksit.github.io/NepSent-Engine/) · [Review held-out metrics](https://koiralapariksit.github.io/NepSent-Engine/metrics.json) · [Report a reproducible issue](https://github.com/koiralapariksit/NepSent-Engine/issues)
+
+### Run locally
+
+In a fresh Python 3.12 virtual environment, run these commands from a checkout.
+
+```sh
+python -m pip install .
+nepsent --help
+```
+
+### Reproduce the browser benchmark
+
+In a separate Python 3.12 environment at the repository root, run the following. The script downloads a pinned CSV from [Sagar32](https://huggingface.co/datasets/Sagar32/NepaliDevanagariSentimentAnalysis) and checks its SHA-256 digest. It exports aggregate metrics and browser weights into `public/`. Keep generated files out of commits.
+
+```sh
+python -m pip install numpy==2.3.5 scipy==1.17.0 scikit-learn==1.8.0 joblib==1.5.3 threadpoolctl==3.6.0
+python benchmark.py
+```
+
+The demo uses character TF-IDF and class-balanced logistic regression. It keeps Devanagari word runs, groups identical inputs, drops conflicting labels, and uses an 80/20 stratified split with seed 42. Features are fitted on the training split only. The metrics include a majority baseline, class supports and confusion matrices in negative, neutral, positive order. The dataset's annotation process is unverified and similar texts may cross partitions. These results apply only to this demo. The separate Streamlit app requires a trained checkpoint.
+
+### Help evaluate the demo
+
+Try an original Nepali sentence with negation or mixed scripts. Open an issue with your expected label, observed result and a brief explanation. Include only text you are free to share. Researchers can also report reproduction details, including the commit, Python version and any metric differences.
 
 **Project Lead & Maintainer:** Parikshit Koirala (`koiralapariksit/NepSent-Engine`)  
 **Software Engineering Assistance:** Antigravity (Advanced Agentic AI Assistant)  
@@ -189,13 +214,13 @@ The 4-tier model ladder establishes inductive baselines prior to deep transforme
 
 | Tier | Architecture | Pretrained Checkpoint / Features | Macro F1 [95% Bootstrap CI] | Accuracy | Disk Footprint | Inference Latency (ms/sample) |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **Level 0** | Majority Baseline | Empirical Training Prior | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | ~2 KB | 0.05 ms |
-| **Level 1** | TF-IDF + Logistic Regression | Word `(1, 2)` + Char-WB `(2, 4)` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | ~2.5 MB | 0.85 ms |
-| **Level 1** | TF-IDF + Calibrated LinearSVC | Word `(1, 2)` + Char-WB `(2, 4)` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | ~2.6 MB | 0.92 ms |
-| **Level 2** | Subword FastText Equivalent | Char n-grams `(3, 5)` + SGD | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | ~3.8 MB | 1.15 ms |
-| **Level 3** | Multilingual Transformer | `bert-base-multilingual-cased` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | ~712 MB | 22.4 ms |
-| **Level 3** | Indic Pretrained Transformer | `google/muril-base-cased` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | ~950 MB | 28.1 ms |
-| **Level 4** | Nepali Monolingual Transformer | `Rajan/NepBERTa` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | ~440 MB | 18.7 ms |
+| **Level 0** | Majority Baseline | Empirical Training Prior | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
+| **Level 1** | TF-IDF + Logistic Regression | Word `(1, 2)` + Char-WB `(2, 4)` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
+| **Level 1** | TF-IDF + Calibrated LinearSVC | Word `(1, 2)` + Char-WB `(2, 4)` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
+| **Level 2** | Subword FastText Equivalent | Char n-grams `(3, 5)` + SGD | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
+| **Level 3** | Multilingual Transformer | `bert-base-multilingual-cased` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
+| **Level 3** | Indic Pretrained Transformer | `google/muril-base-cased` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
+| **Level 4** | Nepali Monolingual Transformer | `Rajan/NepBERTa` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
 
 ---
 
