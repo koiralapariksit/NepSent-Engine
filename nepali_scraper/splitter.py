@@ -9,12 +9,13 @@ Features:
 
 import json
 import random
+import math
+from nepali_scraper.integrity import checked
 import logging
 from pathlib import Path
 from collections import defaultdict
 from typing import List, Dict, Set, Tuple, Optional, Any
 
-from nepali_scraper.processors import compute_sentence_hash
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ def hash_grouped_stratified_split(
        fewer than min_test_support (default: 80) samples.
     
     Args:
-        records: List of record dictionaries. Each must contain 'text' or 'sha256_hash',
+        records: List of record dictionaries. Each must contain 'text' and may include a matching 'sha256_hash',
                  'label', and 'domain'.
         train_ratio: Proportion for training (default 0.70)
         val_ratio: Proportion for validation (default 0.15)
@@ -59,6 +60,9 @@ def hash_grouped_stratified_split(
     Returns:
         Dictionary containing 'train', 'val', 'test', 'conflicts' lists and 'metadata' summary.
     """
+    ratios = (train_ratio, val_ratio, test_ratio)
+    if any(not math.isfinite(v) or not 0 <= v <= 1 for v in ratios):
+        raise ValueError("Ratios must be finite and between zero and one")
     if abs((train_ratio + val_ratio + test_ratio) - 1.0) > 1e-5:
         raise ValueError(
             f"Ratios must sum to 1.0 (got {train_ratio} + {val_ratio} + {test_ratio} = "
@@ -81,34 +85,30 @@ def hash_grouped_stratified_split(
     
     # 1. Group records by unique sentence hash
     hash_to_records: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
-    for r in records:
-        h = r.get("sha256_hash")
-        if not h:
-            text = r.get("text", "")
-            h = compute_sentence_hash(text)
-            r["sha256_hash"] = h
-        hash_to_records[h].append(r)
-    
+    for row in records:
+        r = checked(row, require_label=False)
+        hash_to_records[r["sha256_hash"]].append(r)
+
     # 2. Contradictory Duplicate Quarantine & Unanimous Collapsing
     conflicts: List[Dict[str, Any]] = []
     clean_hash_to_records: Dict[str, List[Dict[str, Any]]] = {}
     
-    for h, group in hash_to_records.items():
-        labels = [rec.get("label") for rec in group if rec.get("label") is not None]
-        unique_labels = set(labels)
-        is_adjudicated = any(
-            rec.get("is_adjudicated") is True or rec.get("adjudication_status") == "ADJUDICATED"
-            for rec in group
-        )
-        
-        # Invariant B1: If cluster has conflicting labels and is not adjudicated, exclude all records
-        if len(unique_labels) > 1 and not is_adjudicated:
-            for rec in group:
-                conflict_item = dict(rec)
-                conflict_item["conflict_reason"] = f"Contradictory duplicate labels: {sorted(list(unique_labels))}"
-                conflicts.append(conflict_item)
-            continue
-            
+    for h, rows in sorted(hash_to_records.items()):
+        group = sorted(rows, key=lambda r: json.dumps(r, sort_keys=True))
+        labels = {row.get("label") for row in group}
+        decisions = [row for row in group if row.get("is_adjudicated") is True
+                     or row.get("adjudication_status") == "ADJUDICATED"]
+        if len(labels) > 1:
+            if len(decisions) != 1 or decisions[0].get("label") is None:
+                conflicts.extend(dict(row, conflict_reason="Unresolved conflicting labels")
+                                 for row in group)
+                continue
+            chosen = decisions[0]
+            chosen = dict(chosen, provenance_sources=sorted({
+                r["source"] for r in group if isinstance(r.get("source"), str)
+            }))
+            group = [chosen]
+
         # Invariant B1: If cluster has unanimous labels, collapse to 1 canonical record and merge provenance_sources
         if len(group) > 1 and collapse_unanimous:
             canonical = dict(group[0])
@@ -165,26 +165,22 @@ def hash_grouped_stratified_split(
         rng.shuffle(shuffled)
         n = len(shuffled)
         
-        if n == 1:
-            train_hashes.add(shuffled[0])
-        elif n == 2:
-            train_hashes.add(shuffled[0])
-            test_hashes.add(shuffled[1])
-        else:
-            n_train = max(1, int(round(n * train_ratio)))
-            n_val = int(round(n * val_ratio))
-            if n_train + n_val >= n:
-                n_train = max(1, n - 2)
-                n_val = 1
-            n_test = n - n_train - n_val
-            
-            for h in shuffled[:n_train]:
-                train_hashes.add(h)
-            for h in shuffled[n_train:n_train + n_val]:
-                val_hashes.add(h)
-            for h in shuffled[n_train + n_val:]:
-                test_hashes.add(h)
-    
+        # Largest remainders with one seat per active partition when feasible.
+        active = [i for i, v in enumerate(ratios) if v > 0]
+        sizes = [int(v * n) for v in ratios]
+        for i in sorted(active, key=lambda j: (sizes[j] - ratios[j]*n, j))[:n-sum(sizes)]:
+            sizes[i] += 1
+        if n >= len(active):
+            for i in active:
+                if sizes[i] == 0:
+                    donor = max(active, key=lambda j: sizes[j])
+                    sizes[donor] -= 1
+                    sizes[i] += 1
+        a, b = sizes[0], sizes[0] + sizes[1]
+        train_hashes.update(shuffled[:a])
+        val_hashes.update(shuffled[a:b])
+        test_hashes.update(shuffled[b:])
+
     # 5. Strictly verify zero leakage
     overlap_train_val = train_hashes & val_hashes
     overlap_train_test = train_hashes & test_hashes
@@ -203,11 +199,11 @@ def hash_grouped_stratified_split(
     val_records: List[Dict[str, Any]] = []
     test_records: List[Dict[str, Any]] = []
     
-    for h in train_hashes:
+    for h in sorted(train_hashes):
         train_records.extend(clean_hash_to_records[h])
-    for h in val_hashes:
+    for h in sorted(val_hashes):
         val_records.extend(clean_hash_to_records[h])
-    for h in test_hashes:
+    for h in sorted(test_hashes):
         test_records.extend(clean_hash_to_records[h])
     
     rng.shuffle(train_records)
@@ -223,12 +219,13 @@ def hash_grouped_stratified_split(
         if lbl is not None:
             test_class_counts[lbl] += 1
     
-    for lbl, count in sorted(test_class_counts.items(), key=lambda x: str(x[0])):
+    expected = range(3) if test_ratio and any(r.get("label") is not None for r in records) else ()
+    for lbl in expected:
+        count = test_class_counts[lbl]
         if count < min_test_support:
             warning_msg = (
                 f"Statistical Power Warning: Test partition class '{lbl}' has only {count} samples "
-                f"(recommended minimum: >= {min_test_support}). Cochran's formula and BCa bootstrap "
-                f"confidence intervals require >= {min_test_support} samples per class for stable Macro F1 bounds."
+                f"(configured warning threshold: {min_test_support})."
             )
             warnings.append(warning_msg)
             logger.warning(warning_msg)
@@ -289,7 +286,7 @@ def save_splits(
             for rec in split_result[part]:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     
-    if split_result.get("conflicts"):
+    if "conflicts" in split_result:
         conflicts_file = out_dir / "conflicts.jsonl"
         paths["conflicts"] = conflicts_file
         with open(conflicts_file, "w", encoding="utf-8") as f:
@@ -302,4 +299,3 @@ def save_splits(
     
     logger.info(f"Saved leakage-free splits and metadata to {out_dir}")
     return paths
-
