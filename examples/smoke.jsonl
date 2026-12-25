@@ -1,0 +1,9 @@
+{"id": "example-0", "text": "यो सेवा साह्रै खराब लाग्यो।", "label": 0, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
+{"id": "example-1", "text": "बाटोको अवस्था निकै दयनीय छ।", "label": 0, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
+{"id": "example-2", "text": "पानीको आपूर्ति बिग्रिँदा धेरै समस्या भयो।", "label": 0, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
+{"id": "example-3", "text": "आज नगरपालिकाको बैठक बस्यो।", "label": 1, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
+{"id": "example-4", "text": "रेल बिहान आठ बजे छुट्छ।", "label": 1, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
+{"id": "example-5", "text": "पुस्तकालय आइतबार खुल्छ।", "label": 1, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
+{"id": "example-6", "text": "किताब पढेर मलाई धेरै खुसी लाग्यो।", "label": 2, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
+{"id": "example-7", "text": "यो ठाउँको दृश्य सुन्दर छ।", "label": 2, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
+{"id": "example-8", "text": "कर्मचारीले उत्कृष्ट सहयोग गर्नुभयो।", "label": 2, "schema_version": "2.0-ordinal", "domain": "general_unclassified", "source": "illustrative_fixture", "provenance_status": "TEST_FIXTURE"}
