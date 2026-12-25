@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>NepSent Engine · Nepali sentiment lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f5ee;color:#192f2b;margin:0;font:16px/1.6 system-ui,sans-serif}
+main{width:min(96%,1040px);margin:auto;padding:22px 16px 48px}
+nav,footer,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+nav{padding:0 0 18px;border-bottom:1px solid #bac9bf;font-weight:650}
+a{color:inherit;text-underline-offset:4px}nav b{background:#135747;color:white;border-radius:10px;padding:7px 11px;margin-right:8px}
+h1,h2,p{margin:0}h1{font:normal clamp(40px,6vw,72px)/1.1 Georgia,serif;letter-spacing:-.04em;margin:14px 0}
+header{padding:40px 0 28px}small,.label{font-size:12px;text-transform:uppercase;letter-spacing:.12em;font-weight:700}
+.label{color:#286450}.grid{display:grid;grid-template-columns:1.25fr 1fr;border-radius:20px;overflow:hidden;background:white;border:1px solid #dce0d7}
+article,aside{padding:clamp(20px,3vw,36px)}aside{background:#123e36;color:#f7faf3}
+textarea{background:#fcfcf9;font:21px/1.65 system-ui,sans-serif;resize:vertical;color:inherit;border:1px solid #c8cfc7;display:block;width:100%;padding:16px;border-radius:12px;margin:12px 0}
+button{cursor:pointer;background:white;border:1px solid #bbc9c3;border-radius:30px;font:inherit;font-size:14px;color:inherit;padding:6px 14px;margin:4px 3px 4px 0}
+button:hover{background:#e6f0e9}button:focus-visible,textarea:focus-visible{outline:3px solid #dd8444}
+#run{background:#125a48;color:white;font-weight:650;border:none;padding:12px 22px}#run:disabled{opacity:.6}
+.row{margin-top:20px;font-size:13px}#result{font:normal 42px Georgia,serif;margin:12px 0 20px}
+.track{height:8px;background:#305a50;border-radius:8px;overflow:hidden;margin:5px 0 14px}
+.bar{height:100%;background:#b7edb6}.bar.n0{background:#ffaf8c}.bar.n1{background:#abd4f8}
+aside p{font-size:14px;color:#cee0d9}section{margin:32px 0 20px}
+table{border-collapse:collapse;width:100%;margin:12px 0}th,td{text-align:right;padding:10px 4px;border-bottom:1px solid #ccd4cd}th:first-child,td:first-child{text-align:left}
+details{margin:18px 0}summary{cursor:pointer;font-weight:650}footer,details p,section p{font-size:14px}footer{border-top:1px solid #becdc4;padding-top:18px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}header{padding-top:26px}table{font-size:14px}}
+</style>
+<main>
+<nav><span><b lang="ne">ने</b> NepSent Engine</span><a href="https://github.com/koiralapariksit/NepSent-Engine">GitHub ↗</a></nav>
+<header><div class="label">Nepali sentiment lab</div><h1>How does this sound?</h1><p>Try a Nepali sentence in Devanagari. See how a small classifier reads its tone.</p></header>
+<div class="grid">
+<article><label for="sentence" class="label">Your sentence</label>
+<textarea id="sentence" lang="ne" maxlength="600" rows="4" spellcheck="false">मलाई यो सेवा धेरै राम्रो लाग्यो।</textarea>
+<div id="examples"><button>Appreciation</button><button>News</button><button>Complaint</button></div>
+<div class="row"><button id="run" disabled>Analyze text →</button><span>Runs in this browser</span></div>
+</article>
+<aside aria-live="polite"><small>Model prediction</small><div id="result">Loading…</div><div id="bars"></div>
+<p id="note">Downloading model weights. Your text stays on this device.</p></aside></div>
+<section><h2>Held-out results</h2><p id="size">Reading benchmark…</p>
+<table><thead><tr><th>Classifier</th><th>Accuracy</th><th>Macro F1</th></tr></thead><tbody id="scores"></tbody></table>
+<details><summary>How to interpret these numbers</summary>
+<p>We retain Devanagari runs, collapse identical inputs, discard conflicting labels and stratify an 80/20 split with seed 42. A class-balanced logistic regression uses TF-IDF character sequences of length 2–4 within words. The baseline always picks the training set’s most common class. Macro F1 weights each sentiment equally.</p>
+<p>These results apply to one dataset and split. Near-duplicates may remain. Label quality and annotation provenance are unverified. Romanized words and numbers outside Devanagari are ignored. Sarcasm, negation and unfamiliar domains can mislead the model. Scores are uncalibrated. Avoid consequential decisions.</p></details>
+<p>Data from <a href="https://huggingface.co/datasets/Sagar32/NepaliDevanagariSentimentAnalysis">Sagar32 on Hugging Face</a> (listed as MIT). <a href="metrics.json">Metrics JSON</a> · <a href="https://github.com/koiralapariksit/NepSent-Engine/blob/main/benchmark.py">Reproduce the run</a></p></section>
+<footer><span>NepSent Engine · Research demo</span><a href="https://github.com/koiralapariksit/NepSent-Engine/issues">Share feedback or contribute ↗</a></footer>
+</main>
+<script>
+function clean(text){
+ return text.normalize('NFC').replace(/[\u200B\uFEFF\u200E\u200F\u00AD\u2060]/gu,'').match(/[\u0900-\u097f]+/gu)||[]
+}
+function infer(m,text){
+ const bag=new Map()
+ for(const word of clean(text)){
+  const w=' '+word+' '
+  for(let n=2;n<=4;n++){
+   for(let i=0;i<=Math.max(0,w.length-n);i++){
+    const g=w.slice(i,i+n)
+    if(m.features[g])bag.set(g,(bag.get(g)||0)+1)
+   }
+   if(n>=w.length)break
+  }
+ }
+ const z=m.bias.slice()
+ const norm=Math.sqrt([...bag].reduce((s,[g,f])=>s+(f*m.features[g][0])**2,0))
+ for(const [g,f] of bag)for(let j=0;j<3;j++)z[j]+=f*m.features[g][0]*m.features[g][j+1]/norm
+ return {z,known:bag.size}
+}
+function verify(m){
+ m.samples.forEach((s,i)=>infer(m,s).z.forEach((v,j)=>{
+  if(!Number.isFinite(v)||Math.abs(v-m.checks[i][j])>1e-7)throw Error('Model mismatch')
+ }))
+}
+// UI
+const el=id=>document.getElementById(id)
+const names=['Negative','Neutral','Positive']
+let model
+function predict(){
+ const text=el('sentence').value
+ const {z,known}=infer(model,text)
+ el('bars').replaceChildren()
+ if(!known){el('result').textContent='No match';el('note').textContent='Try a longer sentence in Nepali Devanagari.';return}
+ const exp=z.map(x=>Math.exp(x-Math.max(...z))),sum=exp.reduce((a,b)=>a+b)
+ el('result').textContent=names[z.indexOf(Math.max(...z))]
+ names.forEach((name,i)=>{
+  const pct=100*exp[i]/sum
+  const line=document.createElement('div')
+  line.textContent=name+' · '+pct.toFixed(1)+'%'
+  const outer=document.createElement('div'),bar=document.createElement('div')
+  outer.className='track';bar.className='bar n'+i;bar.style.width=pct+'%'
+  outer.append(bar);el('bars').append(line,outer)
+ })
+ el('note').textContent='Relative model scores, not a measure of certainty. Only Devanagari text is scored.'
+}
+el('run').onclick=predict
+el('sentence').oninput=()=>{el('bars').replaceChildren();el('result').textContent='Ready';el('note').textContent='Select Analyze text to update.'}
+document.querySelectorAll('#examples button').forEach((b,i)=>b.onclick=()=>{
+ el('sentence').value=['मलाई यो सेवा धेरै राम्रो लाग्यो।','आज विद्यालयमा बैठक भयो।','सेवा निकै खराब छ, म निराश छु।'][i]
+ if(model)predict()
+})
+Promise.all(['model.json','metrics.json'].map(async p=>{const r=await fetch(p);if(!r.ok)throw Error();return r.json()})).then(([m,r])=>{
+ verify(m);model=m
+ el('size').textContent=r.train.toLocaleString('en')+' training examples · '+r.test.toLocaleString('en')+' test examples'
+ for(const [label,v] of [['Majority class',r.majority],['Character TF-IDF',r.model]]){
+  const tr=document.createElement('tr')
+  for(const s of [label,(100*v.accuracy).toFixed(2)+'%',v.macro_f1.toFixed(3)]){const c=document.createElement('td');c.textContent=s;tr.append(c)}
+  el('scores').append(tr)
+ }
+ el('run').disabled=false;predict()
+}).catch(()=>{el('result').textContent='Unavailable';el('note').textContent='Reload to retry the model download.';el('size').textContent='Benchmark unavailable.'})
+</script>
+</html>
