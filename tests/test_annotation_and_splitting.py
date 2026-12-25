@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from nepali_scraper.processors import compute_sentence_hash
 from nepali_scraper.collectors import (
     DatasetIngestor,
     detect_hindi_contamination,
@@ -242,16 +243,16 @@ def test_adjudicate_annotations_workflow(tmp_path):
     # Write Annotator A sheet
     file_a = tmp_path / "ann_a.jsonl"
     with open(file_a, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"id": "1", "sha256_hash": "h1", "text": "वाक्य १", "domain": "news", "label": 2}) + "\n")
-        f.write(json.dumps({"id": "2", "sha256_hash": "h2", "text": "वाक्य २", "domain": "news", "label": 0}) + "\n")
-        f.write(json.dumps({"id": "3", "sha256_hash": "h3", "text": "वाक्य ३", "domain": "news", "label": 1}) + "\n")
+        f.write(json.dumps({"id": "1", "text": "वाक्य १", "domain": "news", "label": 2}) + "\n")
+        f.write(json.dumps({"id": "2", "text": "वाक्य २", "domain": "news", "label": 0}) + "\n")
+        f.write(json.dumps({"id": "3", "text": "वाक्य ३", "domain": "news", "label": 1}) + "\n")
     
     # Write Annotator B sheet
     file_b = tmp_path / "ann_b.jsonl"
     with open(file_b, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"id": "1", "sha256_hash": "h1", "text": "वाक्य १", "domain": "news", "label": 2}) + "\n")  # Agreed (2,2)
-        f.write(json.dumps({"id": "2", "sha256_hash": "h2", "text": "वाक्य २", "domain": "news", "label": 2}) + "\n")  # Disagreed (0,2) -> Override to 0
-        f.write(json.dumps({"id": "3", "sha256_hash": "h3", "text": "वाक्य ३", "domain": "news", "label": 0}) + "\n")  # Disagreed (1,0) -> Pending
+        f.write(json.dumps({"id": "1", "text": "वाक्य १", "domain": "news", "label": 2}) + "\n")  # Agreed (2,2)
+        f.write(json.dumps({"id": "2", "text": "वाक्य २", "domain": "news", "label": 2}) + "\n")  # Disagreed (0,2) -> Override to 0
+        f.write(json.dumps({"id": "3", "text": "वाक्य ३", "domain": "news", "label": 0}) + "\n")  # Disagreed (1,0) -> Pending
     
     gold_path = tmp_path / "gold.jsonl"
     resolutions = {"2": 0}  # Adjudicator overrides item 2 to 0
@@ -286,7 +287,8 @@ def test_hash_grouped_stratified_split_zero_leakage():
     records = []
     # 30 unique sentences, each duplicated 2 or 3 times
     for i in range(30):
-        h = f"hash_{i:04d}"
+        text = f"नेपाली परीक्षण वाक्य {i}।"
+        h = compute_sentence_hash(text)
         label = i % 3  # Balanced labels: 0, 1, 2
         domain = "news_politics" if i < 15 else "ecommerce_reviews"
         # Duplicate each sentence 2 times
@@ -294,7 +296,7 @@ def test_hash_grouped_stratified_split_zero_leakage():
             records.append({
                 "id": f"rec_{i}_{dup}",
                 "sha256_hash": h,
-                "text": f"नेपाली परीक्षण वाक्य {i} दोहोरिएको {dup}।",
+                "text": text,
                 "label": label,
                 "domain": domain,
             })
@@ -335,13 +337,13 @@ def test_contradictory_duplicate_quarantine():
     """
     records = [
         # Conflicting duplicate: same text/hash, differing labels (0 vs 2), not adjudicated
-        {"id": "c1_a", "sha256_hash": "hash_conflict_1", "text": "विवादित वाक्य", "label": 0, "domain": "news"},
-        {"id": "c1_b", "sha256_hash": "hash_conflict_1", "text": "विवादित वाक्य", "label": 2, "domain": "news"},
+        {"id": "c1_a", "sha256_hash": compute_sentence_hash("विवादित वाक्य"), "text": "विवादित वाक्य", "label": 0, "domain": "news"},
+        {"id": "c1_b", "sha256_hash": compute_sentence_hash("विवादित वाक्य"), "text": "विवादित वाक्य", "label": 2, "domain": "news"},
         # Adjudicated duplicate: differing labels but marked is_adjudicated=True
-        {"id": "adj_a", "sha256_hash": "hash_adj", "text": "निर्णय भएको वाक्य", "label": 1, "domain": "news", "is_adjudicated": True},
+        {"id": "adj_a", "sha256_hash": compute_sentence_hash("निर्णय भएको वाक्य"), "text": "निर्णय भएको वाक्य", "label": 1, "domain": "news", "is_adjudicated": True},
         # Unanimous duplicates with multiple sources
-        {"id": "u1_a", "sha256_hash": "hash_unan_1", "text": "सहमति वाक्य", "label": 2, "domain": "reviews", "source": "src1"},
-        {"id": "u1_b", "sha256_hash": "hash_unan_1", "text": "सहमति वाक्य", "label": 2, "domain": "reviews", "source": "src2"},
+        {"id": "u1_a", "sha256_hash": compute_sentence_hash("सहमति वाक्य"), "text": "सहमति वाक्य", "label": 2, "domain": "reviews", "source": "src1"},
+        {"id": "u1_b", "sha256_hash": compute_sentence_hash("सहमति वाक्य"), "text": "सहमति वाक्य", "label": 2, "domain": "reviews", "source": "src2"},
     ]
     
     splits = hash_grouped_stratified_split(records, seed=42)
@@ -357,12 +359,12 @@ def test_contradictory_duplicate_quarantine():
         | {r["sha256_hash"] for r in splits["val"]}
         | {r["sha256_hash"] for r in splits["test"]}
     )
-    assert "hash_conflict_1" not in partitioned_hashes
-    assert "hash_adj" in partitioned_hashes
-    assert "hash_unan_1" in partitioned_hashes
+    assert compute_sentence_hash("विवादित वाक्य") not in partitioned_hashes
+    assert compute_sentence_hash("निर्णय भएको वाक्य") in partitioned_hashes
+    assert compute_sentence_hash("सहमति वाक्य") in partitioned_hashes
     
     # Check unanimous duplicate collapsed to 1 record with merged provenance
-    unan_records = [r for r in splits["train"] + splits["val"] + splits["test"] if r["sha256_hash"] == "hash_unan_1"]
+    unan_records = [r for r in splits["train"] + splits["val"] + splits["test"] if r["sha256_hash"] == compute_sentence_hash("सहमति वाक्य")]
     assert len(unan_records) == 1
     assert "src1" in unan_records[0]["provenance_sources"]
     assert "src2" in unan_records[0]["provenance_sources"]
@@ -371,10 +373,10 @@ def test_contradictory_duplicate_quarantine():
 def test_stratification_fallback_to_label_only():
     """Verify fallback to label-only stratification when composite cell has < 2 samples."""
     records = [
-        {"id": "r1", "sha256_hash": "h1", "text": "वाक्य १", "label": 0, "domain": "news"},
-        {"id": "r2", "sha256_hash": "h2", "text": "वाक्य २", "label": 0, "domain": "reviews"}, # only 1 sample for (0, reviews)
-        {"id": "r3", "sha256_hash": "h3", "text": "वाक्य ३", "label": 1, "domain": "news"},
-        {"id": "r4", "sha256_hash": "h4", "text": "वाक्य ४", "label": 1, "domain": "news"},
+        {"id": "r1", "text": "वाक्य १", "label": 0, "domain": "news"},
+        {"id": "r2", "text": "वाक्य २", "label": 0, "domain": "reviews"}, # only 1 sample for (0, reviews)
+        {"id": "r3", "text": "वाक्य ३", "label": 1, "domain": "news"},
+        {"id": "r4", "text": "वाक्य ४", "label": 1, "domain": "news"},
     ]
     splits = hash_grouped_stratified_split(records, seed=42)
     assert splits["metadata"]["stratification_mode"] == "label_only_fallback"
@@ -386,7 +388,7 @@ def test_splitter_statistical_power_warning():
     """Verify that the splitter issues a warning when test class support is < 80 samples."""
     # 20 records (way below 80 samples per class)
     records = [
-        {"id": f"r_{i}", "sha256_hash": f"h_{i}", "text": f"वाक्य {i}", "label": i % 3, "domain": "news"}
+        {"id": f"r_{i}", "text": f"वाक्य {i}", "label": i % 3, "domain": "news"}
         for i in range(20)
     ]
     
@@ -395,4 +397,3 @@ def test_splitter_statistical_power_warning():
     assert len(warnings) > 0
     assert any("Statistical Power Warning" in w for w in warnings)
     assert any("80" in w for w in warnings)
-
