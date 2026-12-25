@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nepsent-engine"
+dynamic = ["version"]
+description = "Nepali text processing, sentiment annotation and evaluation tools"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "numpy>=1.24.0,<3.0.0",
+    "scipy>=1.11.0,<2.0.0",
+    "pandas>=2.0.0,<4.0.0",
+    "scikit-learn>=1.3.0,<2.0.0",
+    "torch>=2.0.0",
+    "transformers>=4.30.0",
+    "tokenizers>=0.14.0",
+    "joblib>=1.3.0",
+    "requests>=2.31.0",
+    "beautifulsoup4>=4.12.0",
+    "pyyaml>=6.0.0",
+]
+
+[project.optional-dependencies]
+
+test = ["pytest>=7.4.0"]
+demo = ["streamlit>=1.30.0"]
+
+[project.scripts]
+nepsent = "nepali_scraper.cli:main"
+
+[project.urls]
+Repository = "https://github.com/koiralapariksit/NepSent-Engine"
+Issues = "https://github.com/koiralapariksit/NepSent-Engine/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "nepali_scraper.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["nepali_scraper", "nepali_scraper.*"]
+namespaces = false
