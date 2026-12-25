@@ -17,6 +17,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from typing import List, Dict, Set, Optional, Tuple, Iterable, Any
 
+from nepali_scraper.integrity import checked
 from nepali_scraper.config import PROJECT_ROOT, DOMAIN_TARGETS, CANONICAL_DOMAINS
 from nepali_scraper.processors import (
     NepaliTextProcessor,
@@ -219,6 +220,7 @@ class DatasetIngestor:
             self.stats["rejected_missing_metadata"] += 1
             return None
         
+        raw = checked(raw, require_label=False)
         domain_raw = raw.get("domain", "")
         canonical_domain = self.canonicalize_domain(domain_raw)
         if not canonical_domain:
@@ -256,12 +258,18 @@ class DatasetIngestor:
         # 6. Compute exact SHA-256 sentence hash
         sentence_hash = compute_sentence_hash(cleaned_text)
         if sentence_hash in self.seen_hashes:
+            previous = next(r for r in self.accepted_records if r["sha256_hash"] == sentence_hash)
+            if previous.get("label") != raw.get("label"):
+                raise ValueError("Conflicting duplicate labels. Resolve before ingestion.")
             self.stats["rejected_exact_duplicate"] += 1
             return None
         
         # 7. Check near-duplicate (Jaccard similarity >= 0.85)
         is_near_dup, matched_hash = self._is_near_duplicate(cleaned_text)
         if is_near_dup:
+            previous = next(r for r in self.accepted_records if r["sha256_hash"] == matched_hash)
+            if previous.get("label") != raw.get("label"):
+                raise ValueError("Near-duplicate with differing labels requires review")
             self.stats["rejected_near_duplicate"] += 1
             return None
         
@@ -354,11 +362,10 @@ class DatasetIngestor:
                     "license": row.get(license_col, "unspecified"),
                     "collection_timestamp": datetime.now(timezone.utc).isoformat(),
                 }
+                if "schema_version" in row:
+                    rec["schema_version"] = row["schema_version"]
                 if label_col and label_col in row and row[label_col] != "":
-                    try:
-                        rec["label"] = int(row[label_col])
-                    except ValueError:
-                        pass
+                    rec["label"] = row[label_col]
                 records.append(rec)
         return self.ingest_records(records)
     
