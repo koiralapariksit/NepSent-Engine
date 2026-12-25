@@ -27,8 +27,31 @@ def test_directories_resolve_relative_to_root():
     assert config.DATA_DIR == config.PROJECT_ROOT / "data"
     assert config.LOGS_DIR == config.PROJECT_ROOT / "logs"
     assert config.TESTS_DIR == config.PROJECT_ROOT / "tests"
-    assert config.DATA_DIR.exists()
-    assert config.LOGS_DIR.exists()
+    assert config.CHECKPOINTS_DIR == config.PROJECT_ROOT / "checkpoints"
+
+
+def test_runtime_directories_are_created_explicitly(tmp_path, monkeypatch):
+    paths = [tmp_path / name for name in ("data", "logs", "checkpoints")]
+    for setting, path in zip(("DATA_DIR", "LOGS_DIR", "CHECKPOINTS_DIR"), paths):
+        monkeypatch.setattr(config, setting, path)
+
+    config.init_project_directories()
+    assert all(path.is_dir() for path in paths)
+    config.init_project_directories()
+    assert all(path.is_dir() for path in paths)
+
+
+def test_cli_help_does_not_create_runtime_directories(tmp_path, monkeypatch):
+    import pytest
+    from nepali_scraper import cli
+
+    for setting in ("DATA_DIR", "LOGS_DIR", "CHECKPOINTS_DIR"):
+        monkeypatch.setattr(config, setting, tmp_path / setting)
+    monkeypatch.setattr(sys, "argv", ["nepsent", "--help"])
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 0
+    assert not list(tmp_path.iterdir())
 
 
 def test_no_hardcoded_drive_letters_in_paths():
