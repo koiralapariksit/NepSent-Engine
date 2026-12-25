@@ -1,0 +1,54 @@
+name: Nepali sentiment demo
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [benchmark.py, index.html, nepali_scraper/processors.py, .github/workflows/demo.yml]
+  push:
+    branches: [main]
+    paths: [benchmark.py, index.html, nepali_scraper/processors.py, .github/workflows/demo.yml]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install numpy==2.3.5 scipy==1.17.0 scikit-learn==1.8.0 joblib==1.5.3 threadpoolctl==3.6.0
+      - run: python benchmark.py
+      - name: Verify browser predictions against Python
+        run: |
+          cp index.html public/
+          node <<'JS'
+          const html = require('fs').readFileSync('index.html', 'utf8');
+          const model = require('./public/model.json');
+          const code = html.split('<script>')[1].split('// UI')[0];
+          const check = require('vm').runInNewContext(code + '\nverify', {});
+          check(model);
+          JS
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: public
+  deploy:
+    needs: benchmark
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
