@@ -18,6 +18,8 @@ python -m pip install .
 nepsent --help
 ```
 
+The base install supports the classical models. Run `python -m pip install ".[transformers]"` for transformer training or `python -m pip install ".[demo]"` for the local Streamlit interface. The full development suite uses `requirements.txt`. PyPI 2.0.0 predates these changes.
+
 ### Reproduce the browser benchmark
 
 In a separate Python 3.12 environment at the repository root, run the following. The script downloads a pinned CSV from [Sagar32](https://huggingface.co/datasets/Sagar32/NepaliDevanagariSentimentAnalysis) and checks its SHA-256 digest. It exports aggregate metrics and browser weights into `public/`. Keep generated files out of commits.
@@ -34,63 +36,21 @@ The demo uses character TF-IDF and class-balanced logistic regression. It keeps 
 Try an original Nepali sentence with negation or mixed scripts. Open an issue with your expected label, observed result and a brief explanation. Include only text you are free to share. Researchers can also report reproduction details, including the commit, Python version and any metric differences.
 
 **Project Lead & Maintainer:** Parikshit Koirala (`koiralapariksit/NepSent-Engine`)  
-**Software Engineering Assistance:** Antigravity (Advanced Agentic AI Assistant)  
+**Software Engineering Assistance:** Antigravity and OpenAI Codex  
 **Research protocol:** Empirical research hypotheses and protocol are detailed in [`docs/RESEARCH_PROTOCOL.md`](docs/RESEARCH_PROTOCOL.md).
 
 ---
 
-## 1. Core Architectural Pillars
+## 1. Which workflow should I use?
 
-```
-+-------------------------------------------------------------------------------------------------+
-|                                    NepSent-Engine Architecture                                  |
-+-------------------------------------------------------------------------------------------------+
-|                                                                                                 |
-|   [ RAW DATA SOURCES ]                                                                          |
-|   (News: Ratopati/Setopati | Reviews: Daraz | Social: Twitter/Reddit)                           |
-|            |                                                                                    |
-|            v                                                                                    |
-|   [ DATA INGESTION & PROVENANCE ] (nepali_scraper/collectors.py)                                |
-|   - NFC Normalization + ZWJ/ZWNJ Preservation                                                   |
-|   - Minimum Devanagari Script Ratio (>= 0.70)                                                   |
-|   - Exact Deduplication (SHA-256) + Near-Duplicate Detection (Jaccard >= 0.85)                  |
-|   - Hindi / Non-Nepali Function Word Contamination Filter                                       |
-|            |                                                                                    |
-|            v                                                                                    |
-|   [ DOUBLE-BLIND ANNOTATION & IAA ] (nepali_scraper/annotation.py)                              |
-|   - Schema 2.0-Ordinal: 0 (Negative) < 1 (Neutral) < 2 (Positive)                               |
-|   - Weighted Cohen's Kappa (Linear & Quadratic) + Per-Domain Agreement                          |
-|   - Formal Native Speaker Handbook (docs/ANNOTATION_GUIDELINES.md)                              |
-|            |                                                                                    |
-|            v                                                                                    |
-|   [ ZERO-LEAKAGE PARTITIONING ] (nepali_scraper/splitter.py)                                    |
-|   - Hash-Grouped Stratified Split (80% Train / 10% Val / 10% Test)                              |
-|   - Guaranteed Zero Train-Test Sentence Overlap                                                 |
-|   - Statistical Power Guard: Flags splits where class test support < 80                         |
-|            |                                                                                    |
-|            v                                                                                    |
-|   [ 4-TIER MODEL BENCHMARK LADDER ] (nepali_scraper/models/)                                    |
-|   Level 0: Majority Class Baseline Classifier                                                   |
-|   Level 1: N-gram Logistic Regression & Platt-Calibrated LinearSVC (Word + Char-WB)             |
-|   Level 2: Subword TF-IDF Classifier (SubwordTfidfClassifier, Char n-grams 3-6)                 |
-|   Level 3/4: Pretrained Deep Transformers (mBERT, MuRIL, NepBERTa)                              |
-|            |                                                                                    |
-|            v                                                                                    |
-|   [ STATISTICAL EVALUATION & ERROR TAXONOMY ] (nepali_scraper/evaluation/)                      |
-|   - Non-Parametric Empirical Percentile Bootstrap (B = 2,000 resamples) for Macro F1           |
-|   - Paired Bootstrap Difference Test & McNemar's Contingency Test                               |
-|   - Leave-One-Domain-Out (LODO) Cross-Domain Generalization                                     |
-|   - Nepali Morphological Negation Detector & Subword Fertility Telemetry                        |
-|            |                                                                                    |
-|            v                                                                                    |
-|   [ INTERFACES ]                                                                                |
-|   - Unified CLI: `nepsent` (nepali_scraper/cli.py)                                              |
-|   - Honest Streamlit Application: `app.py` (Blocks untrained demo mode)                        |
-|                                                                                                 |
-+-------------------------------------------------------------------------------------------------+
-```
+| Goal | Entry point | What it uses |
+| --- | --- | --- |
+| Explore sentiment | [Browser demo](https://koiralapariksit.github.io/NepSent-Engine/) | A separate character model with published weights and metrics |
+| Train or evaluate | `nepsent` | Your labeled text, split files and trusted checkpoints |
+| Inspect a local model | `streamlit run app.py` | Checkpoints created under `checkpoints/` |
+| Check the evidence | [Dataset card](DATASET_CARD.md) and [model card](MODEL_CARD.md) | Provenance, limitations and evaluation scope |
 
----
+The browser deployment does not install a pretrained Python checkpoint. Use a new directory for each model. Only load checkpoints you trust. Checkpoint metadata includes normalized training sentence hashes. Treat those hashes as sensitive for private corpora and avoid distributing the metadata without review.
 
 ## 2. Quickstart Installation
 
@@ -128,83 +88,32 @@ The final pytest summary shows the results for your checkout. To list the tests 
 
 ---
 
-## 3. End-to-End CLI Pipeline
+## 3. Run a functional check
 
-NepSent-Engine provides the `nepsent` command-line tool to execute every stage of the research pipeline:
+Run from a fresh checkout after installation. The nine original records in `examples/smoke.jsonl` are test fixtures. They exercise the pipeline and cannot establish model performance. Use fresh output paths when repeating the commands.
 
-### Step 1: Ingest and Validate Raw Data
-```bash
-python -m nepali_scraper.cli ingest \
-  --input data/pilot_raw.jsonl \
-  --output data/clean_corpus.jsonl \
-  --source "daraz_ecommerce" \
-  --domain "ecommerce_reviews" \
-  --license "CC-BY-4.0"
+```sh
+nepsent ingest --input examples/smoke.jsonl --output scratch/clean.jsonl
+nepsent split --input scratch/clean.jsonl --output-dir scratch/splits
+nepsent train --data-dir scratch/splits --model tfidf_logreg --output-dir checkpoints/example
+nepsent predict --checkpoint checkpoints/example --text "सेवा राम्रो छ।"
+nepsent evaluate --checkpoint checkpoints/example --test-file scratch/splits/test.jsonl --n-resamples 10 --output-report scratch/check.json
 ```
 
-### Step 2: Leakage-Free Stratified Splitting
-```bash
-python -m nepali_scraper.cli split \
-  --input data/clean_corpus.jsonl \
-  --output-dir data/splits/gold \
-  --train-ratio 0.8 --val-ratio 0.1 --test-ratio 0.1 --seed 42
-```
+For research, use a reviewed dataset with an independent test set. Input rows use `text`, `domain` and a numeric `label`. Record the source and license accurately. Only train with labeled rows. For annotation agreement supply two independently completed sheets with matching unique IDs to `nepsent iaa --file1 A.jsonl --file2 B.jsonl`.
 
-### Step 3: Inter-Annotator Agreement (Double-Blind)
-```bash
-python -m nepali_scraper.cli iaa \
-  --file1 data/annotator_1.jsonl \
-  --file2 data/annotator_2.jsonl \
-  --output reports/iaa_summary.json
-```
+### Upgrading to 2.1
 
-### Step 4: Train Benchmark Models
-```bash
-# Train Level 1 TF-IDF Logistic Regression Baseline
-python -m nepali_scraper.cli train \
-  --data-dir data/splits/gold \
-  --model tfidf_logreg \
-  --output-dir checkpoints/tfidf_logreg
+- Schema `2.0-ordinal` means 0 negative, 1 neutral and 2 positive. Existing unversioned current-format inputs retain that convention. Check their origin before use. Explicitly tagged legacy rows fail validation.
+- Legacy nominal labels 1 and 2 have the opposite meaning. For a **confirmed v1** file, preview with `nepsent migrate-legacy --from-schema 1.0-nominal --input old.jsonl`. Append `--output converted.jsonl` to write a new file. This conversion does not establish provenance or resolve conflicting annotations.
+- The splitter checks supplied hashes against normalized text and writes unresolved duplicate groups to `conflicts.jsonl`. Labeled ingestion rejects conflicting duplicate labels. Review conflicts upstream before retrying.
+- Old checkpoints without training identities cannot establish test independence. Retrain in a fresh directory for evaluation. The check covers identical normalized text. Paraphrases and shared sources require additional review.
+- Macro F1 includes all three labels, with zero for an absent and unpredicted class. Inspect per-class support. Constant annotation agreement has undefined kappa and is represented by JSON null.
+- The `fasttext` option is a legacy alias for character TF-IDF and logistic regression. Prefer `subword_tfidf`.
 
-# Train Level 1 Platt-Calibrated LinearSVC
-python -m nepali_scraper.cli train \
-  --data-dir data/splits/gold \
-  --model tfidf_svm \
-  --output-dir checkpoints/tfidf_svm
-```
+## 4. Local Streamlit interface
 
-### Step 5: Statistically Rigorous Evaluation (B=2,000 Bootstrap CIs)
-```bash
-python -m nepali_scraper.cli evaluate \
-  --checkpoint checkpoints/tfidf_logreg \
-  --test-file data/splits/gold/test.jsonl \
-  --output-report reports/evaluation_results.json \
-  --n-resamples 2000
-```
-
-### Step 6: Calibrated Single or Batch Inference
-```bash
-python -m nepali_scraper.cli predict \
-  --checkpoint checkpoints/tfidf_logreg \
-  --text "यो सामान एकदमै राम्रो छ, समयमै डेलिभरी भयो।"
-```
-
----
-
-## 4. Public Interactive Demonstration (`app.py`)
-
-Launch the honest Streamlit demonstration application:
-
-```bash
-streamlit run app.py
-```
-
-### Anti-Fabrication Safeguards in `app.py`:
-- **Untrained Demo Blocked:** If no trained models exist in `checkpoints/`, the app explicitly halts and instructs the evaluator to train a checkpoint first.
-- **Calibration Transparency:** Softmax scores from transformers are clearly labeled `Uncalibrated Softmax Score (Heuristic Only)`, while Platt-calibrated models are labeled `Platt-Calibrated Probability`.
-- **Live Linguistic Readout:** Real-time tokenization, Devanagari character ratios, genuine morphological negation identification, and code-mixing detection.
-
----
+After the functional check and demo installation, run `streamlit run app.py`. The interface reports the fitted estimator's score type. Only the calibrated SVM path uses cross-validated sigmoid calibration. The fallback for insufficient class support uses uncalibrated decision scores.
 
 ## 5. Model Benchmark Ladder (Empirical Results Template)
 
@@ -217,7 +126,7 @@ The 4-tier model ladder establishes inductive baselines prior to deep transforme
 | **Level 0** | Majority Baseline | Empirical Training Prior | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
 | **Level 1** | TF-IDF + Logistic Regression | Word `(1, 2)` + Char-WB `(2, 4)` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
 | **Level 1** | TF-IDF + Calibrated LinearSVC | Word `(1, 2)` + Char-WB `(2, 4)` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
-| **Level 2** | Subword FastText Equivalent | Char n-grams `(3, 5)` + SGD | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
+| **Level 2** | Subword TF-IDF | Char n-grams `(3, 6)` + logistic regression | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
 | **Level 3** | Multilingual Transformer | `bert-base-multilingual-cased` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
 | **Level 3** | Indic Pretrained Transformer | `google/muril-base-cased` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
 | **Level 4** | Nepali Monolingual Transformer | `Rajan/NepBERTa` | `[EMPIRICAL_SLOT: nepsent evaluate]` | `[EMPIRICAL_SLOT]` | Unmeasured | Unmeasured |
@@ -228,7 +137,7 @@ The 4-tier model ladder establishes inductive baselines prior to deep transforme
 
 ```
 NepSent-Engine/
-├── .github/workflows/ci.yml       # Continuous Integration (Python 3.10, 3.11, 3.12)
+├── .github/workflows/ci.yml       # Continuous Integration (Python 3.11, 3.12)
 ├── app.py                         # Honest Streamlit demonstration interface
 ├── CITATION.cff                   # Citation metadata for academic publications
 ├── CONTRIBUTING.md                # Community contribution guidelines & scientific invariants
@@ -238,7 +147,7 @@ NepSent-Engine/
 ├── LIMITATIONS.md                 # Failure modes, cross-domain shifts & sarcasm challenges
 ├── ETHICS_STATEMENT.md            # Web collection ethics, PII handling & fair use
 ├── LICENSE                        # MIT License (Code) + Data redistribution notices
-├── requirements.txt               # Pinned dependencies
+├── requirements.txt               # Development dependencies
 ├── nepali_scraper/                # Core modular Python research package
 │   ├── __init__.py                # Package exports
 │   ├── config.py                  # Dynamic path resolution & 2.0-ordinal schema
@@ -284,6 +193,6 @@ If you use NepSent-Engine, its data ingestion engine, or its evaluation framewor
   title = {NepSent-Engine: A Methodologically Rigorous Nepali Sentiment Analysis Research Platform},
   year = {2026},
   url = {https://github.com/koiralapariksit/NepSent-Engine},
-  version = {2.0.0}
+  version = {2.1.0}
 }
 ```
