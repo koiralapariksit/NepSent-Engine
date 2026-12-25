@@ -10,7 +10,7 @@ NepSent-Engine is an open-source, scientifically validated NLP research ecosyste
 
 **Project Lead & Maintainer:** Parikshit Koirala (`koiralapariksit/NepSent-Engine`)  
 **Software Engineering Assistance:** Antigravity (Advanced Agentic AI Assistant)  
-**Status:** Software engineering and verification suite 100% complete (73/73 tests passing). Empirical research hypotheses and protocol are detailed in [`docs/RESEARCH_PROTOCOL.md`](docs/RESEARCH_PROTOCOL.md).
+**Research protocol:** Empirical research hypotheses and protocol are detailed in [`docs/RESEARCH_PROTOCOL.md`](docs/RESEARCH_PROTOCOL.md).
 
 ---
 
@@ -69,25 +69,37 @@ NepSent-Engine is an open-source, scientifically validated NLP research ecosyste
 
 ## 2. Quickstart Installation
 
+Install Git and Python 3.10 or later, then clone the repository.
+
 ```bash
-# Clone the repository
 git clone https://github.com/koiralapariksit/NepSent-Engine.git
 cd NepSent-Engine
-
-# Create and activate Python virtual environment (Python 3.10+)
-python -m venv venv
-
-# Windows:
-.\venv\Scripts\activate
-# Linux/macOS:
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run complete test suite (64 unit tests, 100% passing)
-pytest -v
 ```
+
+Create and activate a virtual environment using the commands for your shell.
+
+**macOS or Linux (bash or zsh)**
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+```
+
+**Windows (PowerShell)**
+
+```powershell
+py -3 -m venv venv
+.\venv\Scripts\Activate.ps1
+```
+
+From the repository root, use the active environment to install dependencies and run the full test suite.
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -v
+```
+
+The final pytest summary shows the results for your checkout. To list the tests without running them, use `python -m pytest --collect-only -q`.
 
 ---
 
@@ -224,7 +236,7 @@ NepSent-Engine/
 │   ├── ANNOTATION_GUIDELINES.md   # Publication-grade native speaker annotation handbook
 │   ├── RESEARCH_PROTOCOL.md       # Research protocol, hypotheses & benchmark specification
 │   └── CODEX_AND_AI_WORKFLOW.md   # AI-assisted research case study & KU student workshop plan
-├── tests/                         # Complete unit test suite (73/73 passing)
+├── tests/                         # Automated tests
 │   ├── test_config.py
 │   ├── test_processors.py
 │   ├── test_annotation_and_splitting.py
