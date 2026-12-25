@@ -31,6 +31,9 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.svm import LinearSVC
 from sklearn.calibration import CalibratedClassifierCV
 
+from nepali_scraper.integrity import (
+    aligned_probabilities, checkpoint_family, new_checkpoint, record_training,
+)
 from nepali_scraper.config import PROJECT_ROOT, SCHEMA_VERSION, LABEL_SCHEMA
 from nepali_scraper.processors import normalize_nepali_unicode
 
@@ -72,7 +75,7 @@ class MajorityBaselineClassifier:
         """Fit majority baseline on training split."""
         start_time = time.perf_counter()
         
-        y_int = [int(val) for val in y]
+        y_int = record_training(self.metadata, X, y)
         counts = Counter(y_int)
         total = len(y_int)
         
@@ -110,8 +113,7 @@ class MajorityBaselineClassifier:
     
     def save(self, path: Union[str, Path]) -> Path:
         """Save model parameters and metadata JSON to disk."""
-        save_dir = Path(path).resolve()
-        save_dir.mkdir(parents=True, exist_ok=True)
+        save_dir = new_checkpoint(path)
         
         weights_file = save_dir / "majority_model.joblib"
         metadata_file = save_dir / "metadata.json"
@@ -124,6 +126,7 @@ class MajorityBaselineClassifier:
         }
         joblib.dump(state, weights_file)
         
+        self.metadata["artifact"] = weights_file.name
         self.metadata["model_size_bytes"] = weights_file.stat().st_size
         with open(metadata_file, "w", encoding="utf-8") as f:
             json.dump(self.metadata, f, indent=2, ensure_ascii=False)
@@ -134,6 +137,8 @@ class MajorityBaselineClassifier:
     def load(cls, path: Union[str, Path]) -> "MajorityBaselineClassifier":
         """Load saved checkpoint and metadata."""
         load_dir = Path(path).resolve()
+        if checkpoint_family(load_dir) != "majority":
+            raise ValueError("Unexpected checkpoint type")
         weights_file = load_dir / "majority_model.joblib"
         metadata_file = load_dir / "metadata.json"
         
@@ -251,15 +256,15 @@ class TfidfLinearModel:
         """Fit TF-IDF pipeline on training texts and labels."""
         start_time = time.perf_counter()
         
-        y_int = np.array([int(val) for val in y], dtype=int)
+        y_int = np.array(record_training(self.metadata, X, y), dtype=int)
         
         # Adapt CV to minimum per-class samples if calibrating LinearSVC
         counts = Counter(y_int)
         min_class_count = min(counts.values()) if counts else 0
-        actual_cv = min(self.cv, min_class_count) if min_class_count >= 2 else None
+        actual_cv = min(self.cv, min_class_count) if min_class_count >= 2 else 0
         
         self.pipeline = self._build_pipeline(cv_folds=actual_cv)
-        self.pipeline.fit(X, y_int)
+        self.pipeline.fit([normalize_nepali_unicode(x) for x in X], y_int)
         
         self.metadata["training_time_sec"] = round(time.perf_counter() - start_time, 4)
         self.metadata["training_samples"] = len(X)
@@ -284,24 +289,26 @@ class TfidfLinearModel:
             raise RuntimeError("Model is not fitted. Call fit() before predict_proba().")
         X_norm = [normalize_nepali_unicode(x) for x in X]
         if hasattr(self.pipeline, "predict_proba"):
-            return self.pipeline.predict_proba(X_norm)
+            return aligned_probabilities(self.pipeline, X_norm)
         
-        # Calibrated fallback if base LinearSVC was used without CalibratedClassifierCV
+        # Uncalibrated fallback for insufficient cross-validation support.
         decision = self.pipeline.decision_function(X_norm)
         if decision.ndim == 1:
             decision = np.vstack([-decision, decision]).T
         exp_d = np.exp(decision - np.max(decision, axis=1, keepdims=True))
-        return exp_d / exp_d.sum(axis=1, keepdims=True)
+        scores = np.zeros((len(X_norm), len(LABEL_SCHEMA)))
+        scores[:, self.pipeline.classes_] = exp_d / exp_d.sum(axis=1, keepdims=True)
+        return scores
     
     def save(self, path: Union[str, Path]) -> Path:
         """Save pipeline and metadata JSON to disk."""
-        save_dir = Path(path).resolve()
-        save_dir.mkdir(parents=True, exist_ok=True)
+        save_dir = new_checkpoint(path)
         
         weights_file = save_dir / "tfidf_model.joblib"
         metadata_file = save_dir / "metadata.json"
         
         joblib.dump(self.pipeline, weights_file)
+        self.metadata["artifact"] = weights_file.name
         self.metadata["model_size_bytes"] = weights_file.stat().st_size
         
         with open(metadata_file, "w", encoding="utf-8") as f:
@@ -313,6 +320,8 @@ class TfidfLinearModel:
     def load(cls, path: Union[str, Path]) -> "TfidfLinearModel":
         """Load saved checkpoint and metadata."""
         load_dir = Path(path).resolve()
+        if checkpoint_family(load_dir) != "tfidf":
+            raise ValueError("Unexpected checkpoint type")
         weights_file = load_dir / "tfidf_model.joblib"
         metadata_file = load_dir / "metadata.json"
         
@@ -377,7 +386,7 @@ class SubwordTfidfClassifier:
         """Fit subword n-gram pipeline."""
         start_time = time.perf_counter()
         
-        y_int = np.array([int(val) for val in y], dtype=int)
+        y_int = np.array(record_training(self.metadata, X, y), dtype=int)
         
         # Subword formulation: sublinear TF-IDF of character n-grams (3 to 6)
         subword_vectorizer = TfidfVectorizer(
@@ -400,7 +409,7 @@ class SubwordTfidfClassifier:
             ("classifier", classifier),
         ])
         
-        self.pipeline.fit(X, y_int)
+        self.pipeline.fit([normalize_nepali_unicode(x) for x in X], y_int)
         
         self.metadata["training_time_sec"] = round(time.perf_counter() - start_time, 4)
         self.metadata["training_samples"] = len(X)
@@ -424,12 +433,11 @@ class SubwordTfidfClassifier:
         if self.pipeline is None:
             raise RuntimeError("Model is not fitted. Call fit() before predict_proba().")
         X_norm = [normalize_nepali_unicode(x) for x in X]
-        return self.pipeline.predict_proba(X_norm)
+        return aligned_probabilities(self.pipeline, X_norm)
     
     def save(self, path: Union[str, Path]) -> Path:
         """Save model checkpoint and metadata JSON to disk."""
-        save_dir = Path(path).resolve()
-        save_dir.mkdir(parents=True, exist_ok=True)
+        save_dir = new_checkpoint(path)
         
         weights_file = save_dir / "subword_model.joblib"
         compat_file = save_dir / "fasttext_model.joblib"
@@ -437,6 +445,7 @@ class SubwordTfidfClassifier:
         
         joblib.dump(self.pipeline, weights_file)
         joblib.dump(self.pipeline, compat_file)
+        self.metadata["artifact"] = weights_file.name
         self.metadata["model_size_bytes"] = weights_file.stat().st_size
         
         with open(metadata_file, "w", encoding="utf-8") as f:
@@ -448,6 +457,8 @@ class SubwordTfidfClassifier:
     def load(cls, path: Union[str, Path]) -> "SubwordTfidfClassifier":
         """Load saved checkpoint and metadata."""
         load_dir = Path(path).resolve()
+        if checkpoint_family(load_dir) != "subword_tfidf":
+            raise ValueError("Unexpected checkpoint type")
         weights_file = load_dir / "subword_model.joblib"
         if not weights_file.is_file():
             weights_file = load_dir / "fasttext_model.joblib"  # Backward compatibility
@@ -475,4 +486,3 @@ class SubwordTfidfClassifier:
 
 # Backward-compatible alias
 SubwordFastTextClassifier = SubwordTfidfClassifier
-
