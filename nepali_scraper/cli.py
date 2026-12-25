@@ -24,11 +24,9 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from nepali_scraper.config import (
-    PROJECT_ROOT,
     SCHEMA_VERSION,
     LABEL_SCHEMA,
     CANONICAL_DOMAINS,
-    init_project_directories,
 )
 from nepali_scraper.processors import NepaliTextProcessor, compute_sentence_hash, normalize_nepali_unicode
 from nepali_scraper.collectors import DatasetIngestor
@@ -583,7 +581,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     """CLI execution entrypoint."""
-    init_project_directories()
     parser = build_parser()
     args = parser.parse_args()
     
