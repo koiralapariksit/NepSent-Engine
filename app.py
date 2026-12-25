@@ -20,7 +20,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import streamlit as st
-import numpy as np
 
 from nepali_scraper.config import SCHEMA_VERSION, LABEL_SCHEMA
 from nepali_scraper.processors import normalize_nepali_unicode, devanagari_ratio
@@ -30,6 +29,7 @@ from nepali_scraper.evaluation.linguistic_analysis import (
     WORD_TOKEN_PATTERN,
 )
 from nepali_scraper.cli import load_trained_model
+from nepali_scraper.integrity import calibration
 
 # Streamlit Page Config
 st.set_page_config(
@@ -89,10 +89,10 @@ if not available_checkpoints:
     train a baseline model using the verified CLI:
     
     ```bash
-    # 1. Ingest clean data
-    python -m nepali_scraper.cli ingest --input data/pilot_raw.jsonl --output data/clean.jsonl
+    # Functional test only. Use a fresh directory and no real research claims.
+    python -m nepali_scraper.cli ingest --input examples/smoke.jsonl --output data/clean.jsonl
     
-    # 2. Generate leakage-free splits
+    # 2. Group by normalized sentence
     python -m nepali_scraper.cli split --input data/clean.jsonl --output-dir data/splits/gold
     
     # 3. Train Level 1 TF-IDF Logistic Regression checkpoint
@@ -190,18 +190,12 @@ else:
                 # Probability and Calibration Status
                 if hasattr(model, "predict_proba"):
                     probas = model.predict_proba([norm_text])[0]
-                    conf = float(np.max(probas))
+                    conf = float(probas[pred])
                     
-                    # Check Calibration Status
-                    if model_cat == "tfidf":
-                        st.caption("✅ **Platt-Calibrated Probability** (Logistic / Calibrated LinearSVC)")
-                    elif model_cat == "majority":
-                        st.caption("ℹ️ **Empirical Training Prior**")
-                    else:
-                        st.caption("⚠️ **Uncalibrated Softmax Score** (Heuristic Only)")
-                        
-                    st.metric("Confidence", f"{conf * 100:.1f}%")
-                    
+                    _, description = calibration(model, model_cat)
+                    st.caption(description)
+                    st.metric("Predicted class score", f"{conf * 100:.1f}%")
+
                     # Distribution Chart
                     chart_data = {
                         LABEL_SCHEMA[c]: float(probas[c])
@@ -228,4 +222,3 @@ st.markdown("""
 </ul>
 </div>
 """, unsafe_allow_html=True)
-
