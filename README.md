@@ -1,5 +1,6 @@
 # NepSent-Engine
 
+[![PyPI version](https://img.shields.io/pypi/v/nepsent-engine)](https://pypi.org/project/nepsent-engine/)
 [![Pytest CI](https://github.com/koiralapariksit/NepSent-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapariksit/NepSent-Engine/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -9,16 +10,29 @@ NepSent-Engine provides Nepali Unicode normalization, annotation agreement, grou
 
 [Try the Nepali sentiment demo](https://koiralapariksit.github.io/NepSent-Engine/) · [Review held-out metrics](https://koiralapariksit.github.io/NepSent-Engine/metrics.json) · [Report a reproducible issue](https://github.com/koiralapariksit/NepSent-Engine/issues)
 
-### Run locally
+### Install from PyPI
 
-In a fresh Python 3.12 virtual environment, run these commands from a checkout.
+Install in a fresh Python 3.11 or 3.12 virtual environment.
 
 ```sh
-python -m pip install .
+python -m pip install "nepsent-engine==2.1.0"
 nepsent --help
 ```
 
-The base install supports the classical models. Run `python -m pip install ".[transformers]"` for transformer training or `python -m pip install ".[demo]"` for the local Streamlit interface. The full development suite uses `requirements.txt`. PyPI 2.0.0 predates these changes.
+Paste this into Python to train a tiny classifier in memory. It needs no external files or pretrained weights.
+
+```python
+from nepali_scraper.models import TfidfLinearModel
+
+texts = ["सेवा खराब छ", "आज बैठक छ", "सेवा राम्रो छ"]
+model = TfidfLinearModel().fit(texts, [0, 1, 2])
+names = ["negative", "neutral", "positive"]
+print(names[model.predict(["सेवा राम्रो छ"])[0]])
+```
+
+This checks the installation by reusing one training sentence. It cannot measure accuracy. The [browser demo](https://koiralapariksit.github.io/NepSent-Engine/) runs a separate trained model.
+
+For transformer training, install `python -m pip install "nepsent-engine[transformers]==2.1.0"`. The local Streamlit app also needs a checkout and a trained checkpoint. From the checkout, run `python -m pip install ".[demo]"`.
 
 ### Reproduce the browser benchmark
 
@@ -31,9 +45,17 @@ python benchmark.py
 
 The demo uses character TF-IDF and class-balanced logistic regression. It keeps Devanagari word runs, groups identical inputs, drops conflicting labels, and uses an 80/20 stratified split with seed 42. Features are fitted on the training split only. The metrics include a majority baseline, class supports and confusion matrices in negative, neutral, positive order. The dataset's annotation process is unverified and similar texts may cross partitions. These results apply only to this demo. The separate Streamlit app requires a trained checkpoint.
 
-### Help evaluate the demo
+### First contributions
 
-Try an original Nepali sentence with negation or mixed scripts. Open an issue with your expected label, observed result and a brief explanation. Include only text you are free to share. Researchers can also report reproduction details, including the commit, Python version and any metric differences.
+Choose one task. Check [open issues](https://github.com/koiralapariksit/NepSent-Engine/issues) first to avoid duplicating work.
+
+| Task | What to submit | How to check it |
+| --- | --- | --- |
+| Test Nepali negation | In [issue #4](https://github.com/koiralapariksit/NepSent-Engine/issues/4), share two original sentences that differ only in negation. Include expected labels, actual labels and the text the demo retained. | Run both in the demo. Explain any disagreement, including cases where both labels stayed the same. |
+| Verify installation | Report the OS, Python version, package version, commands and output from the quickstart above. Remove usernames and private paths. | Start in an empty virtual environment outside the repository. Confirm the CLI opens and the Python example prints a label. |
+| Test normalization | Add a regression test in `tests/test_processors.py` for a Nepali spelling or spacing case that existing tests miss. Include the expected string and a short explanation. | Run `python -m pytest tests/test_processors.py` and include the result in your pull request. |
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting code. Only share text you have permission to publish.
 
 **Project Lead & Maintainer:** Parikshit Koirala (`koiralapariksit/NepSent-Engine`)  
 **Software Engineering Assistance:** Antigravity and OpenAI Codex  
@@ -52,7 +74,7 @@ Try an original Nepali sentence with negation or mixed scripts. Open an issue wi
 
 The browser deployment does not install a pretrained Python checkpoint. Use a new directory for each model. Only load checkpoints you trust. Checkpoint metadata includes normalized training sentence hashes. Treat those hashes as sensitive for private corpora and avoid distributing the metadata without review.
 
-## 2. Quickstart Installation
+## 2. Contributor setup
 
 Install Git and Python 3.10 or later, then clone the repository.
 
@@ -81,6 +103,7 @@ From the repository root, use the active environment to install dependencies and
 
 ```bash
 python -m pip install -r requirements.txt
+python -m pip install -e .
 python -m pytest -v
 ```
 
