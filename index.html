@@ -38,10 +38,10 @@ details{margin:18px 0}summary{cursor:pointer;font-weight:650}footer,details p,se
 <aside aria-live="polite"><small>Model prediction</small><div id="result">Loading…</div><div id="bars"></div>
 <p id="note">Downloading model weights. Your text stays on this device.</p></aside></div>
 <section><h2>Held-out results</h2><p id="size">Reading benchmark…</p>
-<table><thead><tr><th>Classifier</th><th>Accuracy</th><th>Macro F1</th></tr></thead><tbody id="scores"></tbody></table>
+<table><thead><tr><th>Classifier</th><th>Accuracy</th><th>Macro F1<br>95% CI</th></tr></thead><tbody id="scores"></tbody></table>
 <p id="precision"></p>
 <details><summary>How to interpret these numbers</summary>
-<p>We retain Devanagari runs, collapse identical inputs, discard conflicting labels and stratify an 80/20 split with seed 42. A class-balanced logistic regression uses TF-IDF character sequences of length 2–4 within words. The baseline always picks the training set’s most common class. Macro F1 weights each sentiment equally.</p>
+<p>We retain Devanagari runs, collapse identical inputs, discard conflicting labels and stratify an 80/20 split with seed 42. A class-balanced logistic regression uses TF-IDF character sequences of length 2–4 within words. The baseline always picks the training set’s most common class. Macro F1 weights each sentiment equally. The 95% confidence intervals use the 2.5th and 97.5th percentiles of 2,000 bootstrap samples of the held-out labels and predictions. They describe test-sample uncertainty for a fixed classifier and exclude variation from retraining or relabeling.</p>
 <p>These results apply to one dataset and split. Near-duplicates may remain. Label quality and annotation provenance are unverified. Romanized words and numbers outside Devanagari are ignored. Sarcasm, negation and unfamiliar domains can mislead the model. Scores are uncalibrated. Avoid consequential decisions.</p></details>
 <p>Data from <a href="https://huggingface.co/datasets/Sagar32/NepaliDevanagariSentimentAnalysis">Sagar32 on Hugging Face</a> (listed as MIT). <a href="metrics.json">Metrics JSON</a> · <a href="https://github.com/koiralapariksit/NepSent-Engine/blob/main/benchmark.py">Reproduce the run</a></p></section>
 <footer><span>NepSent Engine · Research demo</span><a href="https://github.com/koiralapariksit/NepSent-Engine/issues">Share feedback or contribute ↗</a></footer>
@@ -112,6 +112,11 @@ Promise.all(['model.json','metrics.json'].map(async p=>{const r=await fetch(p);i
  for(const [label,v] of [['Majority class',r.majority],['Character TF-IDF',r.model]]){
   const tr=document.createElement('tr')
   for(const s of [label,(100*v.accuracy).toFixed(2)+'%',v.macro_f1.toFixed(3)]){const c=document.createElement('td');c.textContent=s;tr.append(c)}
+  const ci=v.macro_f1_ci
+  if(ci){
+   tr.lastElementChild.append(document.createElement('br'),
+    '('+ci.lower.toFixed(3)+'–'+ci.upper.toFixed(3)+')')
+  }
   el('scores').append(tr)
  }
  el('run').disabled=false;predict()
