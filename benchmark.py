@@ -49,10 +49,33 @@ def corpus():
     return count, pairs
 
 
+def macro_f1_interval(matrix: np.ndarray) -> dict[str, float | int]:
+    """Bootstrap held-out (label, prediction) pairs with the model fixed."""
+    n = int(matrix.sum())
+    if n == 0:
+        raise ValueError("Cannot bootstrap an empty test set")
+    seed, resamples = 42, 2000
+    rng = np.random.default_rng(seed)
+    # Drawing cell counts is equivalent to sampling n pairs with replacement.
+    # Each replicate only needs a 3x3 matrix, regardless of the corpus size.
+    draws = rng.multinomial(n, matrix.ravel() / n, size=resamples)
+    counts = draws.reshape(resamples, *matrix.shape)
+    tp = counts.diagonal(axis1=1, axis2=2)
+    denominator = counts.sum(axis=1) + counts.sum(axis=2)
+    f1 = np.divide(2 * tp, denominator, out=np.zeros_like(tp, dtype=float),
+                   where=denominator != 0)
+    lower, upper = np.percentile(f1.mean(axis=1), [2.5, 97.5])
+    return {"level": 0.95, "lower": float(lower), "upper": float(upper),
+            "seed": seed, "resamples": resamples}
+
+
 def scores(y, pred):
+    labels = [0, 1, 2]
+    matrix = confusion_matrix(y, pred, labels=labels)
     return {"accuracy": accuracy_score(y, pred),
-            "macro_f1": f1_score(y, pred, average="macro"),
-            "confusion": confusion_matrix(y, pred, labels=[0, 1, 2]).tolist()}
+            "macro_f1": f1_score(y, pred, labels=labels, average="macro", zero_division=0),
+            "macro_f1_ci": macro_f1_interval(matrix),
+            "confusion": matrix.tolist()}
 
 
 def main():
